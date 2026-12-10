@@ -175,7 +175,9 @@ main.notes-page { width: calc(100% - 32px); }
 .match-summary { display: flex; gap: .35rem .7rem; align-items: center; flex-wrap: wrap; }
 .match-summary h3 { margin: 0; font-size: .96rem; flex: 1 1 14rem; }
 .match-summary time { font-size: .82rem; font-variant-numeric: tabular-nums; min-width: 6rem; }
-.match-summary .secondary { margin-left: auto; padding: .2rem .55rem; font-size: .82rem; }
+.match-actions { margin-left: auto; display: inline-flex; gap: .35rem; }
+.danger { color: var(--loss); }
+.match-summary .secondary { padding: .2rem .55rem; font-size: .82rem; }
 .match-result, .match-type { border-radius: .4rem; padding: .1rem .42rem; font-size: .8rem; }
 .match-result { display: inline-block; background: var(--raised); font-weight: 720; }
 .match-result[data-result="a"] { background: #20372f; color: var(--win); }
@@ -412,11 +414,15 @@ async function local(view, method, value) {
     const records = fallbackRecords(view);
     if (method === "getAll") return records;
     if (method === "get") return records.find(({ id }) => id === value);
+    if (method === "delete") {
+      updateFallback(view, records.filter(({ id }) => id !== value));
+      return;
+    }
     updateFallback(view, [...records, value]);
     return value.id;
   }
   return new Promise((resolve, reject) => {
-    const transaction = localDb.transaction(view, method === "add" ? "readwrite" : "readonly");
+    const transaction = localDb.transaction(view, ["add", "delete"].includes(method) ? "readwrite" : "readonly");
     const request = transaction.objectStore(view)[method](...(value === undefined ? [] : [value]));
     transaction.oncomplete = () => resolve(request.result);
     transaction.onabort = () => reject(transaction.error);
@@ -551,6 +557,79 @@ function deckButton(id, label) {
   return button;
 }
 
+function deleteButton(view, entry) {
+  const match = view === "matches";
+  const name = match ? matchLegends(entry).filter(Boolean).join(" contre ") : entry.name;
+  const item = match ? "la partie" : "la decklist";
+  const button = node("button", "Supprimer", "secondary danger");
+  button.type = "button";
+  button.setAttribute("aria-label", `Supprimer ${item} ${name}`);
+  button.addEventListener("click", async () => {
+    const effect = match ? "Elle sera retirée de l’historique et des statistiques."
+      : "Les parties qui utilisent cette decklist resteront dans l’historique.";
+    if (!window.confirm(`Supprimer définitivement ${item} « ${name} » ? ${effect}`)) return;
+    button.disabled = true;
+    try {
+      await deleteEntry(view, entry);
+      status(match ? "Partie supprimée." : "Decklist supprimée.");
+    } catch (error) {
+      status(`Suppression impossible. ${error.message}`);
+      button.disabled = false;
+      return;
+    }
+    try {
+      await refresh();
+    } catch (error) {
+      status(`Entrée supprimée. Actualisation impossible. ${error.message}`);
+    }
+  });
+  return button;
+}
+
+async function deleteEntry(view, entry) {
+  if (shared) {
+    const deleted = checked(await client.from("rift_" + view).delete()
+      .eq("id", entry.id).select("id"));
+    if (!deleted.length) throw new Error("Cette entrée est indisponible. Actualise la liste.");
+    return;
+  }
+  if (view === "matches") {
+    await local(view, "delete", entry.id);
+    return;
+  }
+
+  const detach = (match) => {
+    const changes = {};
+    for (const side of ["a", "b"]) {
+      if (match["deck_" + side] !== entry.id) continue;
+      changes["deck_" + side] = null;
+      changes["legend_" + side] = match["legend_" + side] || entry.legend;
+    }
+    if (!Object.keys(changes).length) return match;
+    return { ...match, ...changes, revision: (match.revision ?? 0) + 1 };
+  };
+  if (fallbackStore) {
+    updateFallback("matches", fallbackRecords("matches").map(detach));
+    await local(view, "delete", entry.id);
+    return;
+  }
+  await new Promise((resolve, reject) => {
+    const transaction = localDb.transaction(["matches", "decks"], "readwrite");
+    const cursor = transaction.objectStore("matches").openCursor();
+    cursor.onsuccess = () => {
+      const row = cursor.result;
+      if (!row) return;
+      const previous = row.value;
+      const updated = detach(previous);
+      if (updated !== previous) row.update(updated);
+      row.continue();
+    };
+    transaction.objectStore("decks").delete(entry.id);
+    transaction.oncomplete = resolve;
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
+
 function deckPanel(entry) {
   const card = node("article", "", "panel deck-card");
   const meta = node("p", "", "meta");
@@ -571,7 +650,7 @@ function deckPanel(entry) {
       showError(error);
     }
   });
-  actions.append(deckButton(entry.id, "Ouvrir la decklist"), edit);
+  actions.append(deckButton(entry.id, "Ouvrir la decklist"), edit, deleteButton("decks", entry));
   card.append(heading, actions);
   return card;
 }
@@ -595,8 +674,10 @@ function matchRow(entry) {
   const portraits = node("div", "", "matchup-portraits");
   portraits.setAttribute("aria-hidden", "true");
   portraits.append(championPortrait(a), node("span", "VS"), championPortrait(b));
+  const actions = node("div", "", "match-actions");
+  actions.append(edit, deleteButton("matches", entry));
   summary.append(date, title, outcome,
-    node("span", matchTypes.get(entry.match_type) || "Non renseigné", "meta match-type"), portraits, edit);
+    node("span", matchTypes.get(entry.match_type) || "Non renseigné", "meta match-type"), portraits, actions);
   card.append(summary);
 
   const details = node("details");
