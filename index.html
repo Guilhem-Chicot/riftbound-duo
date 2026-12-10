@@ -7,52 +7,153 @@
 <style>
 :root {
   color-scheme: dark;
-  --bg: #11121a;
-  --panel: #1b1d29;
-  --line: #37394a;
-  --text: #f7f3ff;
-  --muted: #c1bcd0;
-  --accent: #c7afff;
+  --bg: #0c1118;
+  --panel: #151d27;
+  --raised: #1c2834;
+  --line: #2e3c4a;
+  --text: #f1f5f8;
+  --muted: #a9bacb;
+  --accent: #efc783;
+  --accent-ink: #271b0e;
+  --win: #a1e5c4;
+  --loss: #ffb2b7;
   font: 16px/1.5 system-ui, sans-serif;
 }
+
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; background: var(--bg); color: var(--text); }
-.wrap { width: min(1050px, calc(100% - 32px)); margin-inline: auto; }
-.top { background: #171824; border-bottom: 1px solid var(--line); }
-.bar, .session, .section-head, .actions, .dialog-head {
-  display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap;
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: radial-gradient(ellipse at 86% 0, #233046 0, transparent 38rem), var(--bg);
+  color: var(--text);
 }
-.bar { min-height: 74px; padding-block: .75rem; }
-.brand { color: var(--text); text-decoration: none; font-weight: 750; font-size: 1.15rem; }
-.brand span { color: var(--accent); margin-right: .4rem; }
+.wrap { width: min(1120px, calc(100% - 32px)); margin-inline: auto; }
+.top { background: #101721; border-bottom: 1px solid var(--line); }
+.bar, .session, .section-head, .actions, .dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .75rem;
+}
+.bar { min-height: 70px; padding-block: .65rem; }
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: .65rem;
+  color: var(--text);
+  text-decoration: none;
+  font-weight: 780;
+  letter-spacing: -.025em;
+  font-size: 1.15rem;
+}
+.brand span {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border: 1px solid #6f5637;
+  border-radius: .6rem;
+  background: #302719;
+  color: var(--accent);
+}
 #mode, .meta, #status { color: var(--muted); }
+#mode, .meta { font-size: .875rem; }
 #status:empty { display: none; }
-main { padding-block: 2rem 4rem; }
-nav { display: flex; flex-wrap: wrap; gap: .5rem; border-bottom: 1px solid var(--line); padding-bottom: .85rem; }
-nav button, .secondary { background: transparent; color: var(--text); border-color: var(--line); }
-nav [aria-current] { background: #302544; border-color: var(--accent); color: #e6d8ff; }
-button { font: inherit; font-weight: 650; color: #201337; background: var(--accent); border: 1px solid transparent; border-radius: .6rem; padding: .55rem .85rem; cursor: pointer; }
-button:hover { filter: brightness(1.13); }
+#status { padding: .65rem .85rem; border-inline-start: 2px solid var(--accent); background: var(--panel); }
+main { padding-block: clamp(1.15rem, 3vw, 2.4rem) 4rem; }
+nav { display: flex; flex-wrap: wrap; gap: .35rem; }
+#journal > nav {
+  width: fit-content;
+  max-width: 100%;
+  padding: .3rem;
+  background: #101721;
+  border: 1px solid var(--line);
+  border-radius: .8rem;
+}
+button {
+  font: inherit;
+  font-size: .925rem;
+  font-weight: 690;
+  color: var(--accent-ink);
+  background: var(--accent);
+  border: 1px solid transparent;
+  border-radius: .55rem;
+  padding: .55rem .85rem;
+  cursor: pointer;
+}
+button:hover { filter: brightness(1.12); }
 button:disabled { opacity: .6; cursor: wait; }
+nav button, .secondary { background: var(--panel); color: var(--text); border-color: var(--line); }
+#journal > nav button { background: transparent; border-color: transparent; color: var(--muted); }
+nav [aria-current], #journal > nav [aria-current] {
+  background: #302719;
+  border-color: #6f5637;
+  color: var(--accent);
+}
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-h1 { font-size: clamp(2rem, 5vw, 3rem); margin-block: 1.2rem; letter-spacing: -.05em; }
+.section-head { margin-block: 1.35rem 1rem; }
+h1 { font-size: clamp(2rem, 5vw, 3.35rem); line-height: 1.08; margin: 0; letter-spacing: -.055em; }
+#login { max-width: 30rem; margin-inline: auto; }
+#login h1 { margin-bottom: 1rem; }
 h2, h3, p { margin-block: 0 .6rem; }
-.panel { background: var(--panel); border: 1px solid var(--line); border-radius: .85rem; padding: 1.1rem; overflow-wrap: anywhere; }
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: .8rem;
+  padding: 1rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 #entries { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: .8rem; }
-#entries > section { grid-column: 1 / -1; display: grid; gap: .65rem; }
-#filter-label { width: min(100%, 18rem); margin-bottom: 1rem; }
+#entries > section { grid-column: 1 / -1; display: grid; gap: .8rem; min-width: 0; }
+#entries.decks-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 16rem), 1fr)); }
+.deck-card { display: flex; flex-direction: column; }
+.deck-card .deck-links { margin-top: auto; }
+.deck-card-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: .75rem;
+  margin-bottom: .85rem;
+}
+.deck-card-header h3 { margin-bottom: .2rem; }
+.deck-card-header .meta { margin-bottom: 0; }
+.deck-card .meta, .deck-heading { display: flex; align-items: center; flex-wrap: wrap; gap: .45rem; }
+.note-tab { display: inline-flex; align-items: center; gap: .45rem; }
+.match-player { color: var(--muted); font-size: .82rem; font-weight: 500; }
+#entries > article:not(.match-row) { border-top: 2px solid #705638; }
+#filter-label, .stats-filter { width: min(100%, 20rem); }
+#filter-label { margin-bottom: 1rem; }
 label, .fields { display: grid; gap: .45rem; }
-.fields { gap: .9rem; }
+label { font-weight: 620; }
+.fields { gap: .85rem; }
 input, textarea, select {
-  font: inherit; width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: .5rem;
-  padding: .55rem .7rem; background: #13141e; color: var(--text);
+  font: inherit;
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #435264;
+  border-radius: .55rem;
+  padding: .55rem .7rem;
+  background: #101721;
+  color: var(--text);
 }
 textarea { resize: vertical; }
 fieldset { display: grid; gap: .65rem; margin: 0; border: 1px solid var(--line); border-radius: .65rem; }
-dialog { width: min(640px, calc(100% - 24px)); max-height: 90dvh; overflow: auto; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: .85rem; padding: 1rem; }
-dialog::backdrop { background: #090910cc; }
-.dialog-head { margin-bottom: 1rem; }
+dialog {
+  width: min(640px, calc(100% - 24px));
+  max-height: 90dvh;
+  overflow: auto;
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid #435264;
+  border-radius: .9rem;
+  padding: 1.15rem;
+  box-shadow: 0 1.5rem 5rem #0008;
+}
+dialog::backdrop { background: #080d15cb; backdrop-filter: blur(4px); }
+.dialog-head { margin-bottom: 1rem; border-bottom: 1px solid var(--line); padding-bottom: .8rem; }
 .dialog-head h2 { margin: 0; }
 .dialog-head .close { margin-left: auto; }
 img { display: block; max-width: 100%; height: auto; border-radius: .5rem; }
@@ -60,29 +161,77 @@ img { display: block; max-width: 100%; height: auto; border-radius: .5rem; }
 .copy { white-space: pre-wrap; overflow-wrap: anywhere; }
 .deck-links { display: flex; gap: .4rem; flex-wrap: wrap; }
 .legend-chip { display: inline-flex; gap: .35rem; align-items: center; }
-.domain-dots { display: inline-flex; gap: .2rem; white-space: nowrap; }
-.domain-dot { width: .65rem; height: .65rem; border-radius: 50%; background: var(--domain); }
+.domain-dots { display: inline-flex; gap: .2rem; white-space: nowrap; flex-shrink: 0; }
+.domain-dot { width: .56rem; height: .56rem; border-radius: 50%; background: var(--domain); }
 main.notes-page { width: calc(100% - 32px); }
 .notebook-picker { width: min(100%, 24rem); }
-.notebook textarea { min-height: max(16rem, 48vh); }
+.notebook textarea { min-height: max(16rem, 48vh); line-height: 1.65; }
 .notebook button { justify-self: start; }
-#entries.match-list { grid-template-columns: minmax(0, 1fr); gap: .45rem; }
-.match-row { padding: .45rem .65rem; }
-.match-summary { display: flex; gap: .35rem .8rem; align-items: center; flex-wrap: wrap; }
-.match-summary h3 { margin: 0; font-size: 1rem; }
-.match-summary time { font-size: .85rem; }
-.match-summary .secondary { margin-left: auto; padding: .2rem .55rem; font-size: .85rem; }
-.match-row details { margin-top: .25rem; }
-.match-row summary { color: var(--muted); font-size: .85rem; cursor: pointer; }
+
+#entries.match-list { grid-template-columns: minmax(0, 1fr); gap: .38rem; }
+.match-row { padding: .45rem .7rem; }
+.match-row:nth-child(even) { background: #18212c; }
+.match-row:hover { border-color: #4a5b6d; }
+.match-summary { display: flex; gap: .35rem .7rem; align-items: center; flex-wrap: wrap; }
+.match-summary h3 { margin: 0; font-size: .96rem; flex: 1 1 14rem; }
+.match-summary time { font-size: .82rem; font-variant-numeric: tabular-nums; min-width: 6rem; }
+.match-summary .secondary { margin-left: auto; padding: .2rem .55rem; font-size: .82rem; }
+.match-result, .match-type { border-radius: .4rem; padding: .1rem .42rem; font-size: .8rem; }
+.match-result { display: inline-block; background: var(--raised); font-weight: 720; }
+.match-result[data-result="a"] { background: #20372f; color: var(--win); }
+.match-result[data-result="b"] { background: #432a34; color: var(--loss); }
+.match-type { border: 1px solid var(--line); }
+.matchup-portraits { display: inline-flex; gap: .45rem; align-items: center; flex-shrink: 0; }
+.matchup-portraits > span:nth-child(2) { color: var(--muted); font-size: .72rem; font-weight: 720; }
+.champion-portrait {
+  position: relative; display: inline-grid; place-items: center; flex-shrink: 0;
+  width: 1.65rem; height: 1.65rem; overflow: hidden; border-radius: .35rem;
+  background: #273545; border: 1px solid #536476; color: var(--text); font-size: .66rem;
+}
+.champion-portrait img {
+  position: absolute; inset: 0; width: 100%; height: 100%; max-width: none;
+  object-fit: cover; object-position: center 36%; border-radius: 0;
+}
+.deck-card-header > .champion-portrait,
+.deck-heading > .champion-portrait {
+  width: 4.25rem;
+  height: 4.25rem;
+  border-radius: .55rem;
+  font-size: 1rem;
+}
+.matchup-portraits .champion-portrait {
+  width: 4.5rem;
+  height: 3rem;
+  border-radius: .45rem;
+  font-size: .85rem;
+}
+.match-row details { margin-top: .2rem; }
+.match-row details[open] { padding-top: .3rem; border-top: 1px solid var(--line); }
+.match-row summary { color: var(--muted); font-size: .82rem; cursor: pointer; }
 .match-row details .copy { margin: .25rem 0; }
-.stats-filter { width: min(100%, 20rem); }
+
 .matrix-scroll { overflow: auto; }
-.matrix { border-collapse: separate; border-spacing: 3px; white-space: nowrap; }
-.matrix th, .matrix td { padding: .5rem .65rem; background: var(--panel); text-align: center; }
+.matrix { border-collapse: separate; border-spacing: 3px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.matrix caption { text-align: left; color: var(--muted); padding: .35rem .2rem .6rem; }
+.matrix th, .matrix td { padding: .5rem .7rem; background: #1b2633; text-align: center; border-radius: .4rem; }
+.matrix th { background: #202e3c; }
+.matrix-legend { display: inline-flex; align-items: center; gap: .45rem; }
 .matrix th:first-child { position: sticky; left: 0; text-align: left; }
 .matrix td small { display: block; color: var(--muted); }
-.matrix td.positive { background: #19382e; }
-.matrix td.negative { background: #412832; }
+.matrix td.positive { background: #203b32; color: var(--win); }
+.matrix td.negative { background: #432a34; color: var(--loss); }
+
+@media (max-width: 600px) {
+  .wrap, main.notes-page { width: calc(100% - 24px); }
+  .bar, .session { gap: .45rem; }
+  #journal > nav { width: 100%; }
+  #journal > nav button { flex: 1 0 auto; padding-inline: .5rem; }
+  .match-summary h3 { order: -1; flex-basis: 100%; }
+  .match-summary time { min-width: 0; }
+  .matchup-portraits .champion-portrait { width: 3rem; height: 2.4rem; }
+  .panel { padding: .75rem; }
+  .match-row { padding: .4rem .55rem; }
+}
 </style>
 <script src="config.js"></script>
 </head>
@@ -161,7 +310,7 @@ let saving = false;
 let refreshRequest = 0;
 let selectedLegend = "";
 let matchTypeFilter = "";
-let editingMatch = null;
+let editingEntry = null;
 const matchTypes = new Map([
   ["internal", "Interne"],
   ["bo3_ranked", "BO3 Ranked"],
@@ -326,6 +475,38 @@ function legendKey(value) {
   return value.trim().normalize("NFC").replace(/[‘’]/g, "'").toLocaleLowerCase("fr");
 }
 
+const portraitBase = "https://ddragon.leagueoflegends.com/cdn/15.24.1/img/champion/";
+const championFileNames = {
+  "jarvan iv": "JarvanIV", "kai'sa": "Kaisa", "k'sante": "KSante",
+  "kha'zix": "Khazix", "leblanc": "Leblanc", "lee sin": "LeeSin",
+  "master yi": "MasterYi", "miss fortune": "MissFortune", "rek'sai": "RekSai",
+  "renata glasc": "Renata",
+};
+
+function portraitId(name) {
+  const clean = name.split(" · ")[0];
+  return championFileNames[legendKey(clean)]
+    || (catalogByKey.has(legendKey(name)) ? clean : "");
+}
+
+function championPortrait(name) {
+  const initials = name.split(" · ")[0].split(/\s+/).slice(0, 2)
+    .map((word) => word.charAt(0)).join("").toUpperCase();
+  const portrait = node("span", "", "champion-portrait");
+  portrait.setAttribute("aria-hidden", "true");
+  portrait.append(node("span", initials));
+  const id = portraitId(name);
+  if (!id) return portrait;
+  const image = node("img");
+  image.alt = "";
+  image.loading = "lazy";
+  image.decoding = "async";
+  image.addEventListener("error", () => image.remove(), { once: true });
+  image.src = portraitBase + encodeURIComponent(id) + ".png";
+  portrait.append(image);
+  return portrait;
+}
+
 function legendChip(name) {
   const card = catalogByKey.get(legendKey(name));
   const chip = node("span", "", "legend-chip");
@@ -371,10 +552,27 @@ function deckButton(id, label) {
 }
 
 function deckPanel(entry) {
-  const card = node("article", "", "panel");
+  const card = node("article", "", "panel deck-card");
   const meta = node("p", "", "meta");
-  meta.append(legendChip(entry.legend), ` · ${entry.version}`);
-  card.append(node("h3", entry.name), meta, deckButton(entry.id, "Ouvrir la decklist"));
+  meta.append(legendChip(entry.legend), `· ${entry.version}`);
+  const heading = node("div", "", "deck-card-header");
+  const description = node("div");
+  description.append(node("h3", entry.name), meta);
+  heading.append(championPortrait(entry.legend), description);
+  const actions = node("div", "", "deck-links");
+  const edit = node("button", "Modifier", "secondary");
+  edit.type = "button";
+  edit.setAttribute("aria-label", `Modifier la decklist ${entry.name} · ${entry.version}`);
+  edit.addEventListener("click", async () => {
+    try {
+      const deck = await getDeck(entry.id);
+      if (current === "decks" && !editor.open && !detail.open) openEditor(deck);
+    } catch (error) {
+      showError(error);
+    }
+  });
+  actions.append(deckButton(entry.id, "Ouvrir la decklist"), edit);
+  card.append(heading, actions);
   return card;
 }
 
@@ -385,14 +583,20 @@ function matchRow(entry) {
   date.dateTime = entry.played_on;
   const title = node("h3");
   title.append(legendChip(a), " contre ", legendChip(b));
+  if (entry.player_a) title.append(node("span", ` · ${entry.player_a}`, "match-player"));
   const result = { a: "Victoire", b: "Défaite", draw: "Match nul" }[entry.result];
   const edit = node("button", "Modifier", "secondary");
   edit.type = "button";
   edit.setAttribute("aria-label", `Modifier la partie ${a} contre ${b} du ${date.textContent}`);
   edit.addEventListener("click", () => openEditor(entry));
   const summary = node("div", "", "match-summary");
-  summary.append(date, title, node("span", result),
-    node("span", matchTypes.get(entry.match_type) || "Non renseigné", "meta"), edit);
+  const outcome = node("span", result, "match-result");
+  outcome.dataset.result = entry.result;
+  const portraits = node("div", "", "matchup-portraits");
+  portraits.setAttribute("aria-hidden", "true");
+  portraits.append(championPortrait(a), node("span", "VS"), championPortrait(b));
+  summary.append(date, title, outcome,
+    node("span", matchTypes.get(entry.match_type) || "Non renseigné", "meta match-type"), portraits, edit);
   card.append(summary);
 
   const details = node("details");
@@ -432,6 +636,7 @@ function render() {
   const entries = $("#entries");
   entries.replaceChildren();
   entries.classList.toggle("match-list", current === "matches");
+  entries.classList.toggle("decks-grid", current === "decks");
   if (current === "stats") {
     renderStats(entries);
     return;
@@ -497,10 +702,13 @@ function renderStats(entries) {
     section.append(node("p", "Aucune partie pour cette sélection.", "meta"));
     return;
   }
-  const header = (name, scope) => {
+  const header = (name, scope, showPortrait = true) => {
     const cell = node("th");
     cell.scope = scope;
-    cell.append(legendChip(name));
+    const heading = node("span", "", "matrix-legend");
+    if (showPortrait) heading.append(championPortrait(name));
+    heading.append(legendChip(name));
+    cell.append(heading);
     return cell;
   };
   const columns = [...opposing].sort((a, b) => a[1].localeCompare(b[1], "fr"));
@@ -510,7 +718,7 @@ function renderStats(entries) {
   const caption = node("caption", "Taux de victoire de la légende en ligne contre la légende en colonne");
   matrix.append(caption);
   const head = matrix.createTHead().insertRow();
-  head.append(header("Légende jouée", "col"), ...columns.map(([, name]) => header(name, "col")));
+  head.append(header("Légende jouée", "col", false), ...columns.map(([, name]) => header(name, "col")));
   const body = matrix.createTBody();
 
   for (const { name, cells } of bodyRows) {
@@ -550,8 +758,8 @@ function renderNotebook(entries, names) {
   const active = new Set([selectedLegend, ...rows.notes.map((note) => legendKey(note.legend)), ...drafts.keys()]);
   for (const name of names.filter((item) => active.has(legendKey(item)))) {
     const id = legendKey(name);
-    const tab = node("button");
-    tab.append(legendChip(name));
+    const tab = node("button", "", "note-tab");
+    tab.append(championPortrait(name), legendChip(name));
     if (id === selectedLegend) tab.setAttribute("aria-current", "true");
     tab.addEventListener("click", () => { selectedLegend = id; status(); render(); });
     tabs.append(tab);
@@ -680,15 +888,17 @@ function today() {
   return `${now.getFullYear()}-${month}-${day}`;
 }
 
-function openEditor(match = null) {
+function openEditor(entry = null) {
   status();
-  editingMatch = match;
-  image = null;
+  const match = current === "matches" ? entry : null;
+  const deck = current === "decks" ? entry : null;
+  editingEntry = entry;
+  image = deck?.image || null;
   imagePending = false;
   ++imageRequest;
   form.dataset.view = current;
   form.innerHTML = formMarkup[current] + '<p id="form-status" role="status"></p><button>Enregistrer</button>';
-  $("#editor-title").textContent = match ? "Modifier la partie" : views[current].add;
+  $("#editor-title").textContent = match ? "Modifier la partie" : deck ? "Modifier la decklist" : views[current].add;
   const names = legends();
   const selectors = form.querySelectorAll("[data-legend]");
   selectors.forEach((select) => {
@@ -729,7 +939,17 @@ function openEditor(match = null) {
     form.elements.legend.value = legends().find((name) => legendKey(name) === $("#legend-filter").value);
   }
   if (current === "decks") {
-    form.elements.version.value = "v1";
+    form.elements.version.value = deck?.version || "v1";
+    if (deck) {
+      form.elements.name.value = deck.name;
+      form.elements.list.value = deck.list;
+      form.elements.legend.value = names.find((name) => legendKey(name) === legendKey(deck.legend));
+      if (image) {
+        $("#image-preview").src = image;
+        $("#image-preview").hidden = false;
+        $("#image-status").textContent = "Capture actuelle.";
+      }
+    }
     $("#deck-file").addEventListener("change", (event) => {
       const file = event.target.files[0];
       if (file) readImage(file);
@@ -803,7 +1023,7 @@ form.addEventListener("submit", async (event) => {
       message.textContent = imagePending ? "Attends le chargement de la capture." : "Ajoute une capture ou une liste en texte.";
       return;
     }
-    entry.image = image;
+    if (!editingEntry || (editingEntry.image ?? null) !== image) entry.image = image;
   }
   saving = true;
   const submit = form.querySelector("button");
@@ -815,7 +1035,7 @@ form.addEventListener("submit", async (event) => {
       entry.player_b ||= null;
       entry.match_type ||= null;
     }
-    if (editingMatch) await updateMatch(editingMatch, entry);
+    if (editingEntry) await updateEntry(view, editingEntry, entry);
     else if (shared) checked(await client.from("rift_" + view).insert(entry));
     else await local(view, "add", { ...entry, id: localId(), created_at: new Date().toISOString() });
   } catch (error) {
@@ -834,11 +1054,11 @@ form.addEventListener("submit", async (event) => {
   }
 });
 
-async function updateMatch(previous, changes) {
-  const conflict = "Cette partie a changé depuis son ouverture. Ferme le formulaire, actualise la liste, puis rouvre la partie.";
+async function updateEntry(view, previous, changes) {
+  const conflict = "Cette entrée a changé depuis son ouverture. Ferme le formulaire, actualise la liste, puis rouvre la fiche.";
   const revision = previous.revision ?? 0;
   if (shared) {
-    const updated = checked(await client.from("rift_matches").update(changes)
+    const updated = checked(await client.from("rift_" + view).update(changes)
       .eq("id", previous.id).eq("revision", revision).select("id"));
     if (!updated.length) throw new Error(conflict);
     return;
@@ -848,14 +1068,14 @@ async function updateMatch(previous, changes) {
     return { ...entry, ...changes, revision: revision + 1 };
   };
   if (fallbackStore) {
-    const records = fallbackRecords("matches");
+    const records = fallbackRecords(view);
     const updated = merge(records.find(({ id }) => id === previous.id));
-    updateFallback("matches", records.map((entry) => entry.id === previous.id ? updated : entry));
+    updateFallback(view, records.map((entry) => entry.id === previous.id ? updated : entry));
     return;
   }
   await new Promise((resolve, reject) => {
-    const transaction = localDb.transaction("matches", "readwrite");
-    const store = transaction.objectStore("matches");
+    const transaction = localDb.transaction(view, "readwrite");
+    const store = transaction.objectStore(view);
     const request = store.get(previous.id);
     let stale;
     request.onsuccess = () => {
@@ -871,14 +1091,21 @@ async function updateMatch(previous, changes) {
   });
 }
 
-async function openDeck(id) {
+async function getDeck(id) {
   const deck = shared
-    ? checked(await client.from("rift_decks").select("name,legend,version,list,image").eq("id", id).single())
+    ? checked(await client.from("rift_decks").select("*").eq("id", id).single())
     : await local("decks", "get", id);
   if (!deck) throw new Error("Decklist introuvable.");
+  return deck;
+}
+
+async function openDeck(id) {
+  const deck = await getDeck(id);
   $("#deck-title").textContent = deck.name;
   const content = $("#deck-content");
-  content.replaceChildren(node("p", `${deck.legend} · ${deck.version}`, "meta"));
+  const meta = node("p", "", "meta deck-heading");
+  meta.append(championPortrait(deck.legend), legendChip(deck.legend), `· ${deck.version}`);
+  content.replaceChildren(meta);
   if (/^data:image\/(png|jpeg|webp);base64,/.test(deck.image || "")) {
     const capture = node("img");
     capture.src = deck.image;
