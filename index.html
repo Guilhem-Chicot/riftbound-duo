@@ -1,0 +1,892 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Riftbound Duo</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #11121a;
+  --panel: #1b1d29;
+  --line: #37394a;
+  --text: #f7f3ff;
+  --muted: #c1bcd0;
+  --accent: #c7afff;
+  font: 16px/1.5 system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--text); }
+.wrap { width: min(1050px, calc(100% - 32px)); margin-inline: auto; }
+.top { background: #171824; border-bottom: 1px solid var(--line); }
+.bar, .session, .section-head, .actions, .dialog-head {
+  display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap;
+}
+.bar { min-height: 74px; padding-block: .75rem; }
+.brand { color: var(--text); text-decoration: none; font-weight: 750; font-size: 1.15rem; }
+.brand span { color: var(--accent); margin-right: .4rem; }
+#mode, .meta, #status { color: var(--muted); }
+#status:empty { display: none; }
+main { padding-block: 2rem 4rem; }
+nav { display: flex; flex-wrap: wrap; gap: .5rem; border-bottom: 1px solid var(--line); padding-bottom: .85rem; }
+nav button, .secondary { background: transparent; color: var(--text); border-color: var(--line); }
+nav [aria-current] { background: #302544; border-color: var(--accent); color: #e6d8ff; }
+button { font: inherit; font-weight: 650; color: #201337; background: var(--accent); border: 1px solid transparent; border-radius: .6rem; padding: .55rem .85rem; cursor: pointer; }
+button:hover { filter: brightness(1.13); }
+button:disabled { opacity: .6; cursor: wait; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+h1 { font-size: clamp(2rem, 5vw, 3rem); margin-block: 1.2rem; letter-spacing: -.05em; }
+h2, h3, p { margin-block: 0 .6rem; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: .85rem; padding: 1.1rem; overflow-wrap: anywhere; }
+#entries { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: .8rem; }
+#entries > section { grid-column: 1 / -1; display: grid; gap: .65rem; }
+#filter-label { width: min(100%, 18rem); margin-bottom: 1rem; }
+label, .fields { display: grid; gap: .45rem; }
+.fields { gap: .9rem; }
+input, textarea, select {
+  font: inherit; width: 100%; min-width: 0; border: 1px solid var(--line); border-radius: .5rem;
+  padding: .55rem .7rem; background: #13141e; color: var(--text);
+}
+textarea { resize: vertical; }
+fieldset { display: grid; gap: .65rem; margin: 0; border: 1px solid var(--line); border-radius: .65rem; }
+dialog { width: min(640px, calc(100% - 24px)); max-height: 90dvh; overflow: auto; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: .85rem; padding: 1rem; }
+dialog::backdrop { background: #090910cc; }
+.dialog-head { margin-bottom: 1rem; }
+.dialog-head h2 { margin: 0; }
+.dialog-head .close { margin-left: auto; }
+img { display: block; max-width: 100%; height: auto; border-radius: .5rem; }
+#image-preview { max-height: 180px; }
+.copy { white-space: pre-wrap; overflow-wrap: anywhere; }
+.deck-links { display: flex; gap: .4rem; flex-wrap: wrap; }
+.legend-chip { display: inline-flex; gap: .35rem; align-items: center; }
+.domain-dots { display: inline-flex; gap: .2rem; white-space: nowrap; }
+.domain-dot { width: .65rem; height: .65rem; border-radius: 50%; background: var(--domain); }
+main.notes-page { width: calc(100% - 32px); }
+.notebook-picker { width: min(100%, 24rem); }
+.notebook textarea { min-height: max(16rem, 48vh); }
+.notebook button { justify-self: start; }
+.matrix-scroll { overflow: auto; }
+.matrix { border-collapse: separate; border-spacing: 3px; white-space: nowrap; }
+.matrix th, .matrix td { padding: .5rem .65rem; background: var(--panel); text-align: center; }
+.matrix th:first-child { position: sticky; left: 0; text-align: left; }
+.matrix td small { display: block; color: var(--muted); }
+.matrix td.positive { background: #19382e; }
+.matrix td.negative { background: #412832; }
+</style>
+<script src="config.js"></script>
+</head>
+<body>
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="./"><span aria-hidden="true">◆</span> Riftbound Duo</a>
+    <div class="session"><span id="mode"></span><button id="signout" class="secondary" hidden>Déconnexion</button></div>
+  </div>
+</header>
+<main class="wrap">
+  <section id="login" hidden>
+    <h1>Connexion</h1>
+    <form id="login-form" class="panel fields">
+      <label>E-mail<input name="email" type="email" autocomplete="username" required></label>
+      <label>Mot de passe<input name="password" type="password" autocomplete="current-password" required></label>
+      <button>Se connecter</button>
+    </form>
+  </section>
+  <p id="status" role="status" aria-live="polite">Ouverture du journal…</p>
+  <noscript>Active JavaScript dans ton navigateur pour ouvrir le journal.</noscript>
+  <section id="journal" hidden>
+    <nav aria-label="Journal">
+      <button data-view="matches">Parties</button>
+      <button data-view="notes">Notes par légende</button>
+      <button data-view="decks">Decklists</button>
+      <button data-view="stats">Statistiques</button>
+    </nav>
+    <div class="section-head">
+      <h1 id="heading"></h1>
+      <div class="actions">
+        <button id="refresh" class="secondary" hidden>Actualiser</button>
+        <button id="add"></button>
+      </div>
+    </div>
+    <label id="filter-label" hidden>Légende<select id="legend-filter"></select></label>
+    <div id="entries"></div>
+  </section>
+</main>
+<dialog id="editor">
+  <div class="dialog-head"><h2 id="editor-title"></h2><button class="secondary close" aria-label="Fermer">×</button></div>
+  <form id="entry-form" class="fields"></form>
+</dialog>
+<dialog id="deck-detail">
+  <div class="dialog-head"><h2 id="deck-title"></h2><button class="secondary close" aria-label="Fermer">×</button></div>
+  <div id="deck-content"></div>
+</dialog>
+
+<script>
+"use strict";
+
+const $ = (selector) => document.querySelector(selector);
+const views = {
+  matches: { title: "Parties", add: "Ajouter une partie", order: "played_on" },
+  notes: { title: "Notes par légende", order: "legend" },
+  decks: { title: "Decklists", add: "Ajouter une version", order: "created_at",
+    columns: "id,created_at,legend,name,version" },
+};
+const rows = { matches: [], notes: [], decks: [] };
+const config = window.RIFTBOUND_CONFIG;
+const shared = Boolean(config?.url || config?.publishableKey);
+const editor = $("#editor");
+const form = $("#entry-form");
+const detail = $("#deck-detail");
+const dateFormat = new Intl.DateTimeFormat("fr-FR", { dateStyle: "medium", timeZone: "UTC" });
+let current = "matches";
+let client;
+let localDb;
+let fallbackStore;
+const storagePrefix = "riftbound-duo-file-";
+let member;
+let image = null;
+let imagePending = false;
+let imageRequest = 0;
+let saving = false;
+let refreshRequest = 0;
+let selectedLegend = "";
+const drafts = new Map();
+
+function node(tag, value, className) {
+  const item = document.createElement(tag);
+  if (value) item.textContent = value;
+  if (className) item.className = className;
+  return item;
+}
+
+function status(message = "") {
+  $("#status").textContent = message;
+}
+
+function checked({ data, error }) {
+  if (error) throw error;
+  return data;
+}
+
+function openLocal() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open("riftbound-duo-demo", 2);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      for (const view of ["matches", "decks"]) {
+        if (!db.objectStoreNames.contains(view)) db.createObjectStore(view, { keyPath: "id" });
+      }
+      const notebooks = db.createObjectStore("notebooks", { keyPath: "id" });
+      if (!db.objectStoreNames.contains("notes")) return;
+      const previous = request.transaction.objectStore("notes").getAll();
+      previous.onsuccess = () => {
+        const grouped = new Map();
+        for (const note of previous.result.sort((a, b) => a.created_at.localeCompare(b.created_at))) {
+          const id = legendKey(note.legend);
+          const body = note.matchup ? `Contre ${note.matchup} : ${note.body}` : note.body;
+          const existing = grouped.get(id);
+          if (existing) existing.body += "\n\n" + body;
+          else grouped.set(id, { id, legend: note.legend, body, revision: 1 });
+        }
+        grouped.forEach((note) => notebooks.add(note));
+      };
+    };
+    let blocked = false;
+    request.onblocked = () => {
+      blocked = true;
+      reject(new Error("Ferme les autres onglets Riftbound Duo, puis recharge cette page pour mettre les données à jour."));
+    };
+    request.onsuccess = () => {
+      const db = request.result;
+      if (blocked) {
+        db.close();
+        return;
+      }
+      db.onversionchange = () => {
+        db.close();
+        $("#journal").hidden = true;
+        status("Une nouvelle version du journal est disponible. Recharge cette page.");
+      };
+      resolve(db);
+    };
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function fileStorage() {
+  try {
+    const store = window.localStorage;
+    const probe = storagePrefix + "probe";
+    store.setItem(probe, "1");
+    store.removeItem(probe);
+    return { store, persistent: true };
+  } catch {
+    const records = new Map();
+    return {
+      store: { getItem: (key) => records.get(key), setItem: (key, value) => records.set(key, value) },
+      persistent: false,
+    };
+  }
+}
+
+function fallbackRecords(view) {
+  return JSON.parse(fallbackStore.store.getItem(storagePrefix + view) || "[]");
+}
+
+function updateFallback(view, records) {
+  try {
+    fallbackStore.store.setItem(storagePrefix + view, JSON.stringify(records));
+  } catch {
+    throw new Error("Le navigateur ne peut plus enregistrer de données pour ce fichier. Essaie une capture plus légère ou ouvre la démo via localhost.");
+  }
+}
+
+async function local(view, method, value) {
+  if (fallbackStore) {
+    const records = fallbackRecords(view);
+    if (method === "getAll") return records;
+    if (method === "get") return records.find(({ id }) => id === value);
+    updateFallback(view, [...records, value]);
+    return value.id;
+  }
+  return new Promise((resolve, reject) => {
+    const transaction = localDb.transaction(view, method === "add" ? "readwrite" : "readonly");
+    const request = transaction.objectStore(view)[method](...(value === undefined ? [] : [value]));
+    transaction.oncomplete = () => resolve(request.result);
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
+
+async function list(view) {
+  const name = views[view].order;
+  const store = view === "notes" ? "notebooks" : view;
+  if (!shared) {
+    return (await local(store, "getAll")).sort((a, b) => b[name].localeCompare(a[name]));
+  }
+  const records = [];
+  const pageSize = 100;
+  for (let start = 0; ; start += pageSize) {
+    const page = checked(await client.from("rift_" + store).select(views[view].columns || "*")
+      .order(name, { ascending: false }).order("id").range(start, start + pageSize - 1));
+    records.push(...page);
+    if (page.length < pageSize) return records;
+  }
+}
+
+async function refresh() {
+  const request = ++refreshRequest;
+  const records = await Promise.all(Object.keys(views).map(list));
+  if (request !== refreshRequest) return;
+  Object.keys(views).forEach((view, index) => { rows[view] = records[index]; });
+  render();
+}
+
+function deckLabel(deck) {
+  return deck ? `${deck.legend} · ${deck.name} · ${deck.version}` : "Deck indisponible";
+}
+
+const domains = {
+  F: ["Fury", "#f86b6b"], C: ["Calm", "#65d18a"], M: ["Mind", "#68aff8"],
+  B: ["Body", "#ffa657"], X: ["Chaos", "#c79afc"], O: ["Order", "#f4d15d"],
+};
+
+// Une entrée par carte Légende, hors variantes de la même carte.
+const legendCatalog = `Origins|Ahri:CM,Darius:FO,Jinx:FX,Kai’Sa:FM,Lee Sin:CB,Leona:CO,Miss Fortune:BX,Sett:BO,Teemo:MX,Viktor:MO,Volibear:FB,Yasuo:CX
+Proving Grounds|Annie:FX,Garen:BO,Lux:MO,Master Yi · Wuju Bladesman:CB
+Spiritforged|Azir:CO,Draven:FX,Ezreal:MX,Fiora:BO,Irelia:CX,Jax:CB,Lucian:FB,Ornn:CM,Rek’Sai:FO,Renata Glasc:MO,Rumble:FM,Sivir:BX
+Unleashed|Diana:MX,Ivern:CO,Jhin:FM,Kha’Zix:BX,LeBlanc:MO,Lillia:CM,Master Yi · Wuju Master:CB,Poppy:BO,Pyke:FX,Rengar:FB,Vex:CX,Vi:FO
+Vendetta|Akali:FC,Ambessa:BO,Jayce:MB,Kennen:OX,Mel:MX,Nasus:CM,Renekton:FB,Shen:CO,Zed:FX
+Radiance|Ekko:FM,Evelynn:BX,Jarvan IV:BO,K’Sante:CB,Mordekaiser:FO,Orianna:CM,Riven:CX,Seraphine:MO,Ziggs:FX`.split("\n").flatMap((line) => {
+  const [set, cards] = line.split("|");
+  return cards.split(",").map((card) => {
+    const [name, pair] = card.split(":");
+    return { name, pair, set };
+  });
+});
+const catalogByKey = new Map(legendCatalog.map((card) => [legendKey(card.name), card]));
+
+function legendKey(value) {
+  return value.trim().normalize("NFC").replace(/[‘’]/g, "'").toLocaleLowerCase("fr");
+}
+
+function legendChip(name) {
+  const card = catalogByKey.get(legendKey(name));
+  const chip = node("span", "", "legend-chip");
+  chip.append(node("span", card?.name || name));
+  if (!card) return chip;
+  const dots = node("span", "", "domain-dots");
+  const domainNames = [];
+  for (const code of card.pair) {
+    const [label, color] = domains[code];
+    const dot = node("span", "", "domain-dot");
+    dot.style.setProperty("--domain", color);
+    dots.append(dot);
+    domainNames.push(label);
+  }
+  dots.title = domainNames.join(" / ");
+  dots.setAttribute("role", "img");
+  dots.setAttribute("aria-label", dots.title);
+  chip.append(dots);
+  return chip;
+}
+
+function legends() {
+  const names = new Map();
+  const add = (legend) => {
+    if (legend) names.set(legendKey(legend), legend);
+  };
+  rows.decks.forEach(({ legend }) => add(legend));
+  rows.matches.forEach(({ legend_a, legend_b }) => { add(legend_a); add(legend_b); });
+  rows.notes.forEach(({ legend }) => add(legend));
+  legendCatalog.forEach(({ name }) => add(name));
+  return [...names.values()].sort((a, b) => a.localeCompare(b, "fr"));
+}
+
+function option(label, value) {
+  return new Option(label, value);
+}
+
+function deckButton(id, label) {
+  const button = node("button", label, "secondary");
+  button.type = "button";
+  button.addEventListener("click", () => openDeck(id).catch(showError));
+  return button;
+}
+
+function panel(entry) {
+  const card = node("article", "", "panel");
+  if (current === "decks") {
+    const meta = node("p", "", "meta");
+    meta.append(legendChip(entry.legend), ` · ${entry.version}`);
+    card.append(node("h3", entry.name), meta,
+      deckButton(entry.id, "Ouvrir la decklist"));
+  } else {
+    const [a, b] = matchLegends(entry).map((name) => name || "Légende non renseignée");
+    const title = node("h3");
+    title.append(legendChip(a), " contre ", legendChip(b));
+    const player = entry.player_a ? ` · ${entry.player_a}` : "";
+    const opponent = entry.player_b ? ` · ${entry.player_b}` : "";
+    const result = { a: "Victoire", b: "Défaite", draw: "Match nul" }[entry.result];
+    const buttons = node("div", "", "deck-links");
+    for (const id of [entry.deck_a, entry.deck_b]) {
+      const deck = rows.decks.find((item) => item.id === id);
+      if (deck) buttons.append(deckButton(deck.id, deckLabel(deck)));
+    }
+    card.append(node("p", dateFormat.format(new Date(entry.played_on)), "meta"),
+      title, node("p", `${result}${player}${opponent}`), buttons);
+    if (entry.comment) card.append(node("p", entry.comment, "copy"));
+  }
+  return card;
+}
+
+function render() {
+  const filter = $("#legend-filter");
+  const previous = filter.value;
+  const names = legends();
+  filter.replaceChildren(option("Toutes les légendes", ""),
+    ...names.map((name) => option(name, legendKey(name))));
+  if (names.some((name) => legendKey(name) === previous)) filter.value = previous;
+  $("#filter-label").hidden = current !== "decks";
+  $("#heading").textContent = views[current]?.title || "Statistiques";
+  $("main").classList.toggle("notes-page", current === "notes");
+  $("#add").hidden = !views[current]?.add;
+  $("#add").textContent = views[current]?.add || "";
+  document.querySelectorAll("[data-view]").forEach((button) => {
+    if (button.dataset.view === current) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
+
+  const entries = $("#entries");
+  entries.replaceChildren();
+  if (current === "stats") {
+    renderStats(entries);
+    return;
+  }
+  if (current === "notes") {
+    renderNotebook(entries, names);
+    return;
+  }
+  const records = rows[current].filter((entry) =>
+    current === "matches" || !filter.value || legendKey(entry.legend) === filter.value);
+  const empty = current === "matches" ? "Aucune partie enregistrée." : "Aucune decklist pour cette sélection.";
+  entries.append(...(records.length ? records.map(panel) : [node("p", empty, "panel")]));
+}
+
+function matchLegends(entry, decks = new Map(rows.decks.map((deck) => [deck.id, deck.legend]))) {
+  return [entry.legend_a || decks.get(entry.deck_a), entry.legend_b || decks.get(entry.deck_b)];
+}
+
+function matchupMatrix(matches, decks) {
+  const games = new Map();
+  const opposing = new Map();
+  const deckLegends = new Map(decks.map((deck) => [deck.id, deck.legend]));
+  for (const match of matches) {
+    const [own, opponent] = matchLegends(match, deckLegends);
+    if (!own || !opponent) continue;
+    const a = legendKey(own);
+    const b = legendKey(opponent);
+    if (!games.has(a)) games.set(a, { name: own, cells: new Map() });
+    opposing.set(b, opponent);
+    const cells = games.get(a).cells;
+    const cell = cells.get(b) || { wins: 0, losses: 0, draws: 0 };
+    if (match.result === "a") cell.wins += 1;
+    if (match.result === "b") cell.losses += 1;
+    if (match.result === "draw") cell.draws += 1;
+    cells.set(b, cell);
+  }
+  return { games, opposing };
+}
+
+function renderStats(entries) {
+  const { games, opposing } = matchupMatrix(rows.matches, rows.decks);
+  if (!games.size) {
+    entries.append(node("p", "La matrice se remplit à partir des parties enregistrées.", "panel"));
+    return;
+  }
+  const header = (name, scope) => {
+    const cell = node("th");
+    cell.scope = scope;
+    cell.append(legendChip(name));
+    return cell;
+  };
+  const columns = [...opposing].sort((a, b) => a[1].localeCompare(b[1], "fr"));
+  const bodyRows = [...games.values()].sort((a, b) => a.name.localeCompare(b.name, "fr"));
+  const percent = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 1 });
+  const matrix = node("table", "", "matrix");
+  const caption = node("caption", "Taux de victoire de la légende en ligne contre la légende en colonne");
+  matrix.append(caption);
+  const head = matrix.createTHead().insertRow();
+  head.append(header("Légende jouée", "col"), ...columns.map(([, name]) => header(name, "col")));
+  const body = matrix.createTBody();
+
+  for (const { name, cells } of bodyRows) {
+    const row = body.insertRow();
+    row.append(header(name, "row"));
+    for (const [key] of columns) {
+      const td = row.insertCell();
+      const cell = cells.get(key);
+      if (!cell) {
+        td.textContent = "—";
+        td.setAttribute("aria-label", "Aucune partie");
+        continue;
+      }
+      const { wins, losses, draws } = cell;
+      const total = wins + losses + draws;
+      const rate = wins / total;
+      td.append(node("strong", percent.format(rate)), node("small", `${wins}/${total}`));
+      td.title = `${wins} victoire(s), ${losses} défaite(s), ${draws} nul(s)`;
+      if (rate > .5) td.classList.add("positive");
+      if (rate < .5) td.classList.add("negative");
+    }
+  }
+
+  const scroll = node("div", "", "matrix-scroll");
+  scroll.tabIndex = 0;
+  scroll.setAttribute("role", "region");
+  scroll.setAttribute("aria-label", "Matrice des matchups");
+  scroll.append(matrix);
+  const section = node("section", "", "panel");
+  section.append(scroll, node("p",
+    "Victoires / parties jouées, nuls compris. Chaque partie compte du point de vue saisi.", "meta"));
+  entries.append(section);
+}
+
+function renderNotebook(entries, names) {
+  const tabs = node("nav");
+  tabs.setAttribute("aria-label", "Légendes");
+  if (!names.some((name) => legendKey(name) === selectedLegend)) selectedLegend = legendKey(names[0]);
+  const active = new Set([selectedLegend, ...rows.notes.map((note) => legendKey(note.legend)), ...drafts.keys()]);
+  for (const name of names.filter((item) => active.has(legendKey(item)))) {
+    const id = legendKey(name);
+    const tab = node("button");
+    tab.append(legendChip(name));
+    if (id === selectedLegend) tab.setAttribute("aria-current", "true");
+    tab.addEventListener("click", () => { selectedLegend = id; status(); render(); });
+    tabs.append(tab);
+  }
+  const id = selectedLegend;
+  const legend = names.find((name) => legendKey(name) === id);
+  const existing = rows.notes.find((note) => legendKey(note.legend) === id);
+  const notebook = node("form", "", "panel fields notebook");
+  const label = node("label", "Notes");
+  const textarea = node("textarea");
+  textarea.rows = 10;
+  textarea.value = drafts.get(id)?.body ?? existing?.body ?? "";
+  textarea.addEventListener("input", () => {
+    const revision = drafts.get(id)?.revision ?? existing?.revision ?? 0;
+    drafts.set(id, { body: textarea.value, revision });
+  });
+  const button = node("button", "Enregistrer les notes");
+  const feedback = node("p");
+  feedback.setAttribute("role", "status");
+  label.append(textarea);
+  notebook.append(label, feedback, button);
+  notebook.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const draft = drafts.get(id);
+    if (!draft) return;
+    button.disabled = true;
+    textarea.readOnly = true;
+    try {
+      await writeNotebook({ id: existing?.id || id, legend, body: draft.body, revision: draft.revision + 1 });
+      if (drafts.get(id) === draft) drafts.delete(id);
+      status("Notes enregistrées.");
+      await refresh();
+    } catch (error) {
+      feedback.textContent = error.message;
+    } finally {
+      button.disabled = false;
+      textarea.readOnly = false;
+    }
+  });
+  const pickerLabel = node("label", "Légende", "notebook-picker");
+  const picker = node("select");
+  picker.id = "notebook-legend";
+  picker.append(...names.map((name) => option(name, legendKey(name))));
+  picker.value = selectedLegend;
+  picker.addEventListener("change", () => {
+    selectedLegend = picker.value;
+    status();
+    render();
+    $("#notebook-legend").focus();
+  });
+  pickerLabel.append(picker);
+  const section = node("section");
+  section.append(pickerLabel, tabs, notebook);
+  entries.append(section);
+}
+
+async function writeNotebook(note) {
+  const conflict = "Ces notes ont changé depuis le début de ta saisie. Copie ton brouillon et recharge la page pour retrouver le texte enregistré.";
+  if (shared) {
+    if (note.revision === 1) {
+      const response = await client.from("rift_notebooks").insert(note);
+      if (response.error?.code === "23505") throw new Error(conflict);
+      checked(response);
+      return;
+    }
+    const updated = checked(await client.from("rift_notebooks")
+      .update({ body: note.body, revision: note.revision }).eq("id", note.id)
+      .eq("revision", note.revision - 1).select("id"));
+    if (!updated.length) throw new Error(conflict);
+    return;
+  }
+  if (fallbackStore) {
+    const records = fallbackRecords("notebooks");
+    const previous = records.find(({ id }) => id === note.id);
+    if ((previous?.revision ?? 0) !== note.revision - 1) throw new Error(conflict);
+    updateFallback("notebooks", [...records.filter(({ id }) => id !== note.id), note]);
+    return;
+  }
+  await new Promise((resolve, reject) => {
+    const transaction = localDb.transaction("notebooks", "readwrite");
+    const store = transaction.objectStore("notebooks");
+    const request = store.get(note.id);
+    let stale = false;
+    request.onsuccess = () => {
+      stale = (request.result?.revision ?? 0) !== note.revision - 1;
+      if (stale) transaction.abort();
+      else store.put(note);
+    };
+    transaction.oncomplete = resolve;
+    transaction.onabort = () => reject(stale ? new Error(conflict) : transaction.error);
+  });
+}
+
+const legendField = (label, name) =>
+  `<label>${label}<select name="${name}" data-legend required></select><span class="legend-preview"></span></label>`;
+const formMarkup = {
+  matches: `<label>Date<input name="played_on" type="date" required></label>
+    <label>Joueur (facultatif)<input name="player_a" maxlength="60"></label>
+    ${legendField("Ta légende", "legend_a")}
+    <label>Ta decklist (facultative)<select name="deck_a"></select></label>
+    ${legendField("Légende adverse", "legend_b")}
+    <label>Pseudo adverse (facultatif)<input name="player_b" maxlength="60"></label>
+    <label>Résultat<select name="result" required><option value="">Choisir</option>
+    <option value="a">Victoire</option><option value="b">Défaite</option>
+    <option value="draw">Match nul</option></select></label>
+    <label>Commentaire<textarea name="comment" rows="3" maxlength="3000"></textarea></label>`,
+  decks: `${legendField("Légende", "legend")}<label>Nom du deck<input name="name" required maxlength="100"></label>
+    <label>Version<input name="version" placeholder="v1" required maxlength="60"></label>
+    <label>Capture du deck<input id="deck-file" type="file" accept="image/png,image/jpeg,image/webp"></label>
+    <label>Coller une capture<textarea id="paste-image" rows="2" placeholder="Clique ici puis colle ton image"></textarea></label>
+    <img id="image-preview" alt="Aperçu de la capture" hidden>
+    <p id="image-status" role="status"></p>
+    <label>Liste en texte (facultative avec une capture)<textarea name="list" rows="5" maxlength="15000"></textarea></label>`,
+};
+
+function localId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function today() {
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${now.getFullYear()}-${month}-${day}`;
+}
+
+function openEditor() {
+  status();
+  image = null;
+  imagePending = false;
+  ++imageRequest;
+  form.dataset.view = current;
+  form.innerHTML = formMarkup[current] + '<p id="form-status" role="status"></p><button>Enregistrer</button>';
+  $("#editor-title").textContent = views[current].add;
+  const names = legends();
+  const selectors = form.querySelectorAll("[data-legend]");
+  selectors.forEach((select) => {
+    select.append(option("Choisir", ""), ...names.map((name) => option(name, name)));
+    select.addEventListener("change", () => paintLegend(select));
+  });
+  if (current === "matches") {
+    form.elements.played_on.value = today();
+    if (member) form.elements.player_a.value = member.name;
+    const deckSelect = form.elements.deck_a;
+    const legend = form.elements.legend_a;
+    deckSelect.append(option("Aucune decklist", ""), ...rows.decks.map((deck) => option(deckLabel(deck), deck.id)));
+    deckSelect.addEventListener("change", () => {
+      const deck = rows.decks.find(({ id }) => id === deckSelect.value);
+      if (deck) {
+        legend.value = names.find((name) => legendKey(name) === legendKey(deck.legend));
+        paintLegend(legend);
+      }
+    });
+    legend.addEventListener("change", () => {
+      const deck = rows.decks.find(({ id }) => id === deckSelect.value);
+      if (deck && legendKey(deck.legend) !== legendKey(legend.value)) deckSelect.value = "";
+    });
+  } else if (current === "decks" && $("#legend-filter").value) {
+    form.elements.legend.value = legends().find((name) => legendKey(name) === $("#legend-filter").value);
+  }
+  if (current === "decks") {
+    form.elements.version.value = "v1";
+    $("#deck-file").addEventListener("change", (event) => {
+      const file = event.target.files[0];
+      if (file) readImage(file);
+    });
+  }
+  selectors.forEach(paintLegend);
+  editor.showModal();
+}
+
+function paintLegend(select) {
+  select.nextElementSibling.replaceChildren(...(select.value ? [legendChip(select.value)] : []));
+}
+
+function asDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function readImage(file) {
+  const request = ++imageRequest;
+  const message = $("#image-status");
+  const preview = $("#image-preview");
+  imagePending = true;
+  message.textContent = "Chargement de la capture…";
+  try {
+    if (!["image/png", "image/jpeg", "image/webp"].includes(file.type)) {
+      throw new Error("Choisis une image PNG, JPEG ou WebP.");
+    }
+    if (file.size > 2000000) throw new Error("La capture doit peser au maximum 2 Mo.");
+    const bitmap = await createImageBitmap(file);
+    bitmap.close();
+    const data = await asDataUrl(file);
+    if (request !== imageRequest) return;
+    image = data;
+    preview.src = data;
+    preview.hidden = false;
+    message.textContent = "Capture prête.";
+  } catch (error) {
+    if (request === imageRequest) {
+      message.textContent = image ? `${error.message} La capture précédente est conservée.` : error.message;
+    }
+  } finally {
+    if (request === imageRequest) imagePending = false;
+  }
+}
+
+form.addEventListener("paste", (event) => {
+  if (form.dataset.view !== "decks") return;
+  const file = [...event.clipboardData.files].find((item) => item.type.startsWith("image/"));
+  if (!file) return;
+  event.preventDefault();
+  readImage(file);
+});
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (saving) return;
+  const message = $("#form-status");
+  const view = form.dataset.view;
+  const entry = Object.fromEntries([...new FormData(form)].map(([key, value]) => [key, value.trim()]));
+  if ([...form.querySelectorAll("[required]")].some(({ name }) => !entry[name])) {
+    message.textContent = "Remplis les champs obligatoires.";
+    return;
+  }
+  if (view === "decks") {
+    if (imagePending || (!image && !entry.list)) {
+      message.textContent = imagePending ? "Attends le chargement de la capture." : "Ajoute une capture ou une liste en texte.";
+      return;
+    }
+    entry.image = image;
+  }
+  saving = true;
+  const submit = form.querySelector("button");
+  submit.disabled = true;
+  try {
+    if (view === "matches") {
+      entry.deck_a ||= null;
+      entry.player_a ||= null;
+      entry.player_b ||= null;
+    }
+    if (shared) checked(await client.from("rift_" + view).insert(entry));
+    else await local(view, "add", { ...entry, id: localId(), created_at: new Date().toISOString() });
+  } catch (error) {
+    message.textContent = `Enregistrement impossible. ${error.message}`;
+    return;
+  } finally {
+    saving = false;
+    submit.disabled = false;
+  }
+  editor.close();
+  status("Entrée enregistrée.");
+  try {
+    await refresh();
+  } catch (error) {
+    status(`Entrée enregistrée. Actualisation impossible. ${error.message}`);
+  }
+});
+
+async function openDeck(id) {
+  const deck = shared
+    ? checked(await client.from("rift_decks").select("name,legend,version,list,image").eq("id", id).single())
+    : await local("decks", "get", id);
+  if (!deck) throw new Error("Decklist introuvable.");
+  $("#deck-title").textContent = deck.name;
+  const content = $("#deck-content");
+  content.replaceChildren(node("p", `${deck.legend} · ${deck.version}`, "meta"));
+  if (/^data:image\/(png|jpeg|webp);base64,/.test(deck.image || "")) {
+    const capture = node("img");
+    capture.src = deck.image;
+    capture.alt = `Capture du deck ${deck.name}, version ${deck.version}`;
+    const download = node("a", "Télécharger la capture");
+    download.style.color = "var(--accent)";
+    download.href = deck.image;
+    download.download = "deck." + deck.image.split(/[\/;]/)[1];
+    content.append(capture, download);
+  }
+  if (deck.list) content.append(node("p", deck.list, "copy"));
+  if (!detail.open) detail.showModal();
+}
+
+function showError(error) {
+  status(error.message || "Une erreur est survenue.");
+}
+
+async function sessionState(session) {
+  const membership = session ? checked(await client.from("rift_members")
+    .select("name").eq("id", session.user.id).maybeSingle()) : null;
+  member = membership;
+  $("#signout").hidden = !session;
+  $("#login").hidden = Boolean(session);
+  $("#journal").hidden = !member;
+  if (member) {
+    $("#mode").textContent = `Espace partagé · ${member.name}`;
+    await refresh();
+    status();
+  } else {
+    ++refreshRequest;
+    drafts.clear();
+    Object.keys(rows).forEach((view) => { rows[view] = []; });
+    $("#entries").replaceChildren();
+    $("#mode").textContent = "Espace partagé";
+    status(session ? "Ce compte ne fait pas partie du journal." : "");
+  }
+}
+
+async function start() {
+  if (!shared) {
+    try {
+      localDb = await openLocal();
+    } catch (error) {
+      if (location.protocol !== "file:" || !["SecurityError", "InvalidStateError", "UnknownError", "NotSupportedError", "NotAllowedError"].includes(error.name)) {
+        if (typeof indexedDB !== "undefined" || location.protocol !== "file:") throw error;
+      }
+      fallbackStore = fileStorage();
+    }
+    $("#mode").textContent = fallbackStore?.persistent === false
+      ? "Démo temporaire · données perdues à la fermeture ou au rechargement"
+      : "Démo locale · données sur cet appareil";
+    await refresh();
+    $("#journal").hidden = false;
+    status();
+    return;
+  }
+  if (!config.url || !config.publishableKey) throw new Error("Configuration Supabase incomplète.");
+  const sdk = document.createElement("script");
+  sdk.src = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2";
+  await new Promise((resolve, reject) => {
+    sdk.onload = resolve;
+    sdk.onerror = () => reject(new Error("Impossible de charger la connexion Supabase."));
+    document.head.append(sdk);
+  });
+  client = window.supabase.createClient(config.url, config.publishableKey);
+  $("#refresh").hidden = false;
+  const { session } = checked(await client.auth.getSession());
+  await sessionState(session);
+}
+
+$("#login-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const submit = event.currentTarget.querySelector("button");
+  const fields = Object.fromEntries(new FormData(event.currentTarget));
+  submit.disabled = true;
+  try {
+    const { session } = checked(await client.auth.signInWithPassword(fields));
+    $("#login-form").reset();
+    status();
+    await sessionState(session);
+  } catch (error) {
+    showError(error);
+  } finally {
+    submit.disabled = false;
+  }
+});
+
+$("#signout").addEventListener("click", async () => {
+  try {
+    checked(await client.auth.signOut());
+    await sessionState(null);
+  } catch (error) {
+    showError(error);
+  }
+});
+
+document.querySelectorAll("[data-view]").forEach((button) => button.addEventListener("click", () => {
+  current = button.dataset.view;
+  status();
+  render();
+}));
+document.querySelectorAll("dialog .close").forEach((button) => button.addEventListener("click", () => {
+  if (!saving) button.closest("dialog").close();
+}));
+editor.addEventListener("cancel", (event) => { if (saving) event.preventDefault(); });
+editor.addEventListener("close", () => { ++imageRequest; });
+$("#legend-filter").addEventListener("change", render);
+$("#add").addEventListener("click", openEditor);
+$("#refresh").addEventListener("click", () => refresh().then(() => status()).catch(showError));
+document.addEventListener("visibilitychange", () => {
+  if (shared && member && !document.hidden) refresh().catch(showError);
+});
+start().catch(showError);
+</script>
+</body>
+</html>
