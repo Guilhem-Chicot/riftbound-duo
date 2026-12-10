@@ -124,7 +124,13 @@ h2, h3, p { margin-block: 0 .6rem; }
 .note-tab { display: inline-flex; align-items: center; gap: .45rem; }
 .match-player { color: var(--muted); font-size: .82rem; font-weight: 500; }
 #entries > article:not(.match-row) { border-top: 2px solid #705638; }
-#filter-label, .stats-filter { width: min(100%, 20rem); }
+#filter-label { width: min(100%, 20rem); }
+.stats-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: .75rem;
+}
+.stats-filters label { min-width: 0; }
 #filter-label { margin-bottom: 1rem; }
 label, .fields { display: grid; gap: .45rem; }
 label { font-weight: 620; }
@@ -311,7 +317,7 @@ let imageRequest = 0;
 let saving = false;
 let refreshRequest = 0;
 let selectedLegend = "";
-let matchTypeFilter = "";
+const statsFilters = { type: "", player: "", deck: "" };
 let editingEntry = null;
 const matchTypes = new Map([
   ["internal", "Interne"],
@@ -757,28 +763,54 @@ function matchupMatrix(matches, decks) {
   return { games, opposing };
 }
 
-function filterMatches(matches, type) {
-  if (!type) return matches;
-  return matches.filter((match) => (match.match_type || "unclassified") === type);
+function playerFilterKey(name) {
+  const clean = name?.trim();
+  return clean ? "player:" + clean.normalize("NFC").toLocaleLowerCase("fr") : "unclassified";
+}
+
+function filterMatches(matches, { type, player, deck }) {
+  return matches.filter((match) =>
+    (!type || (match.match_type || "unclassified") === type) &&
+    (!player || playerFilterKey(match.player_a) === player) &&
+    (!deck || (match.deck_a || "unclassified") === deck));
 }
 
 function renderStats(entries) {
   const section = node("section", "", "panel");
-  const label = node("label", "Type de match", "stats-filter");
-  const filter = node("select");
-  filter.id = "stats-match-type";
-  filter.append(option("Tous les types", ""), ...[...matchTypes].map(([value, name]) => option(name, value)),
-    option("Non renseigné", "unclassified"));
-  filter.value = matchTypeFilter;
-  filter.addEventListener("change", () => {
-    matchTypeFilter = filter.value;
-    render();
-    $("#stats-match-type").focus();
-  });
-  label.append(filter);
-  section.append(label);
+  const controls = node("div", "", "stats-filters");
+  const players = new Map();
+  for (const { player_a } of rows.matches) {
+    if (player_a?.trim()) players.set(playerFilterKey(player_a), player_a.trim());
+  }
+  const decks = rows.decks.map((deck) => [deck.id, deckLabel(deck)]);
+  const byLabel = (a, b) => a[1].localeCompare(b[1], "fr");
+  const definitions = [
+    ["type", "Type de match", "Tous les types", [...matchTypes], "Non renseigné"],
+    ["player", "Joueur", "Tous les joueurs", [...players].sort(byLabel), "Sans joueur renseigné"],
+    ["deck", "Decklist jouée", "Toutes les decklists", decks.sort(byLabel), "Sans decklist liée"],
+  ];
+  for (const [key, title, all, choices, missing] of definitions) {
+    const label = node("label", title);
+    const filter = node("select");
+    filter.id = "stats-filter-" + key;
+    filter.append(option(all, ""), ...choices.map(([value, name]) => option(name, value)),
+      option(missing, "unclassified"));
+    filter.value = statsFilters[key];
+    if (filter.selectedIndex < 0) {
+      statsFilters[key] = "";
+      filter.value = "";
+    }
+    filter.addEventListener("change", () => {
+      statsFilters[key] = filter.value;
+      render();
+      document.getElementById(filter.id).focus();
+    });
+    label.append(filter);
+    controls.append(label);
+  }
+  section.append(controls);
   entries.append(section);
-  const { games, opposing } = matchupMatrix(filterMatches(rows.matches, matchTypeFilter), rows.decks);
+  const { games, opposing } = matchupMatrix(filterMatches(rows.matches, statsFilters), rows.decks);
   if (!games.size) {
     section.append(node("p", "Aucune partie pour cette sélection.", "meta"));
     return;
