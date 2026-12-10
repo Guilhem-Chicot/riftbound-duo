@@ -66,6 +66,16 @@ main.notes-page { width: calc(100% - 32px); }
 .notebook-picker { width: min(100%, 24rem); }
 .notebook textarea { min-height: max(16rem, 48vh); }
 .notebook button { justify-self: start; }
+#entries.match-list { grid-template-columns: minmax(0, 1fr); gap: .45rem; }
+.match-row { padding: .45rem .65rem; }
+.match-summary { display: flex; gap: .35rem .8rem; align-items: center; flex-wrap: wrap; }
+.match-summary h3 { margin: 0; font-size: 1rem; }
+.match-summary time { font-size: .85rem; }
+.match-summary .secondary { margin-left: auto; padding: .2rem .55rem; font-size: .85rem; }
+.match-row details { margin-top: .25rem; }
+.match-row summary { color: var(--muted); font-size: .85rem; cursor: pointer; }
+.match-row details .copy { margin: .25rem 0; }
+.stats-filter { width: min(100%, 20rem); }
 .matrix-scroll { overflow: auto; }
 .matrix { border-collapse: separate; border-spacing: 3px; white-space: nowrap; }
 .matrix th, .matrix td { padding: .5rem .65rem; background: var(--panel); text-align: center; }
@@ -150,6 +160,13 @@ let imageRequest = 0;
 let saving = false;
 let refreshRequest = 0;
 let selectedLegend = "";
+let matchTypeFilter = "";
+let editingMatch = null;
+const matchTypes = new Map([
+  ["internal", "Interne"],
+  ["bo3_ranked", "BO3 Ranked"],
+  ["bo1", "BO1"],
+]);
 const drafts = new Map();
 
 function node(tag, value, className) {
@@ -353,28 +370,44 @@ function deckButton(id, label) {
   return button;
 }
 
-function panel(entry) {
+function deckPanel(entry) {
   const card = node("article", "", "panel");
-  if (current === "decks") {
-    const meta = node("p", "", "meta");
-    meta.append(legendChip(entry.legend), ` · ${entry.version}`);
-    card.append(node("h3", entry.name), meta,
-      deckButton(entry.id, "Ouvrir la decklist"));
-  } else {
-    const [a, b] = matchLegends(entry).map((name) => name || "Légende non renseignée");
-    const title = node("h3");
-    title.append(legendChip(a), " contre ", legendChip(b));
-    const player = entry.player_a ? ` · ${entry.player_a}` : "";
-    const opponent = entry.player_b ? ` · ${entry.player_b}` : "";
-    const result = { a: "Victoire", b: "Défaite", draw: "Match nul" }[entry.result];
-    const buttons = node("div", "", "deck-links");
-    for (const id of [entry.deck_a, entry.deck_b]) {
-      const deck = rows.decks.find((item) => item.id === id);
-      if (deck) buttons.append(deckButton(deck.id, deckLabel(deck)));
-    }
-    card.append(node("p", dateFormat.format(new Date(entry.played_on)), "meta"),
-      title, node("p", `${result}${player}${opponent}`), buttons);
-    if (entry.comment) card.append(node("p", entry.comment, "copy"));
+  const meta = node("p", "", "meta");
+  meta.append(legendChip(entry.legend), ` · ${entry.version}`);
+  card.append(node("h3", entry.name), meta, deckButton(entry.id, "Ouvrir la decklist"));
+  return card;
+}
+
+function matchRow(entry) {
+  const card = node("article", "", "panel match-row");
+  const [a, b] = matchLegends(entry).map((name) => name || "Légende non renseignée");
+  const date = node("time", dateFormat.format(new Date(entry.played_on)), "meta");
+  date.dateTime = entry.played_on;
+  const title = node("h3");
+  title.append(legendChip(a), " contre ", legendChip(b));
+  const result = { a: "Victoire", b: "Défaite", draw: "Match nul" }[entry.result];
+  const edit = node("button", "Modifier", "secondary");
+  edit.type = "button";
+  edit.setAttribute("aria-label", `Modifier la partie ${a} contre ${b} du ${date.textContent}`);
+  edit.addEventListener("click", () => openEditor(entry));
+  const summary = node("div", "", "match-summary");
+  summary.append(date, title, node("span", result),
+    node("span", matchTypes.get(entry.match_type) || "Non renseigné", "meta"), edit);
+  card.append(summary);
+
+  const details = node("details");
+  const deckLinks = node("div", "", "deck-links");
+  const players = [entry.player_a, entry.player_b].filter(Boolean).join(" / ");
+  for (const id of [entry.deck_a, entry.deck_b]) {
+    const deck = rows.decks.find((item) => item.id === id);
+    if (deck) deckLinks.append(deckButton(deck.id, deckLabel(deck)));
+  }
+  if (players || entry.comment || deckLinks.childElementCount) {
+    details.append(node("summary", "Détails"));
+    if (players) details.append(node("p", players, "meta"));
+    if (entry.comment) details.append(node("p", entry.comment, "copy"));
+    if (deckLinks.childElementCount) details.append(deckLinks);
+    card.append(details);
   }
   return card;
 }
@@ -398,6 +431,7 @@ function render() {
 
   const entries = $("#entries");
   entries.replaceChildren();
+  entries.classList.toggle("match-list", current === "matches");
   if (current === "stats") {
     renderStats(entries);
     return;
@@ -409,7 +443,7 @@ function render() {
   const records = rows[current].filter((entry) =>
     current === "matches" || !filter.value || legendKey(entry.legend) === filter.value);
   const empty = current === "matches" ? "Aucune partie enregistrée." : "Aucune decklist pour cette sélection.";
-  entries.append(...(records.length ? records.map(panel) : [node("p", empty, "panel")]));
+  entries.append(...(records.length ? records.map(current === "matches" ? matchRow : deckPanel) : [node("p", empty, "panel")]));
 }
 
 function matchLegends(entry, decks = new Map(rows.decks.map((deck) => [deck.id, deck.legend]))) {
@@ -437,10 +471,30 @@ function matchupMatrix(matches, decks) {
   return { games, opposing };
 }
 
+function filterMatches(matches, type) {
+  if (!type) return matches;
+  return matches.filter((match) => (match.match_type || "unclassified") === type);
+}
+
 function renderStats(entries) {
-  const { games, opposing } = matchupMatrix(rows.matches, rows.decks);
+  const section = node("section", "", "panel");
+  const label = node("label", "Type de match", "stats-filter");
+  const filter = node("select");
+  filter.id = "stats-match-type";
+  filter.append(option("Tous les types", ""), ...[...matchTypes].map(([value, name]) => option(name, value)),
+    option("Non renseigné", "unclassified"));
+  filter.value = matchTypeFilter;
+  filter.addEventListener("change", () => {
+    matchTypeFilter = filter.value;
+    render();
+    $("#stats-match-type").focus();
+  });
+  label.append(filter);
+  section.append(label);
+  entries.append(section);
+  const { games, opposing } = matchupMatrix(filterMatches(rows.matches, matchTypeFilter), rows.decks);
   if (!games.size) {
-    entries.append(node("p", "La matrice se remplit à partir des parties enregistrées.", "panel"));
+    section.append(node("p", "Aucune partie pour cette sélection.", "meta"));
     return;
   }
   const header = (name, scope) => {
@@ -485,10 +539,8 @@ function renderStats(entries) {
   scroll.setAttribute("role", "region");
   scroll.setAttribute("aria-label", "Matrice des matchups");
   scroll.append(matrix);
-  const section = node("section", "", "panel");
   section.append(scroll, node("p",
     "Victoires / parties jouées, nuls compris. Chaque partie compte du point de vue saisi.", "meta"));
-  entries.append(section);
 }
 
 function renderNotebook(entries, names) {
@@ -602,6 +654,7 @@ const formMarkup = {
     <label>Ta decklist (facultative)<select name="deck_a"></select></label>
     ${legendField("Légende adverse", "legend_b")}
     <label>Pseudo adverse (facultatif)<input name="player_b" maxlength="60"></label>
+    <label>Type de match<select name="match_type"></select></label>
     <label>Résultat<select name="result" required><option value="">Choisir</option>
     <option value="a">Victoire</option><option value="b">Défaite</option>
     <option value="draw">Match nul</option></select></label>
@@ -627,14 +680,15 @@ function today() {
   return `${now.getFullYear()}-${month}-${day}`;
 }
 
-function openEditor() {
+function openEditor(match = null) {
   status();
+  editingMatch = match;
   image = null;
   imagePending = false;
   ++imageRequest;
   form.dataset.view = current;
   form.innerHTML = formMarkup[current] + '<p id="form-status" role="status"></p><button>Enregistrer</button>';
-  $("#editor-title").textContent = views[current].add;
+  $("#editor-title").textContent = match ? "Modifier la partie" : views[current].add;
   const names = legends();
   const selectors = form.querySelectorAll("[data-legend]");
   selectors.forEach((select) => {
@@ -644,6 +698,10 @@ function openEditor() {
   if (current === "matches") {
     form.elements.played_on.value = today();
     if (member) form.elements.player_a.value = member.name;
+    const typeSelect = form.elements.match_type;
+    typeSelect.required = !match || Boolean(match.match_type);
+    typeSelect.append(option(typeSelect.required ? "Choisir" : "Non renseigné", ""),
+      ...[...matchTypes].map(([value, name]) => option(name, value)));
     const deckSelect = form.elements.deck_a;
     const legend = form.elements.legend_a;
     deckSelect.append(option("Aucune decklist", ""), ...rows.decks.map((deck) => option(deckLabel(deck), deck.id)));
@@ -658,6 +716,15 @@ function openEditor() {
       const deck = rows.decks.find(({ id }) => id === deckSelect.value);
       if (deck && legendKey(deck.legend) !== legendKey(legend.value)) deckSelect.value = "";
     });
+    if (match) {
+      for (const name of ["played_on", "player_a", "player_b", "deck_a", "match_type", "result", "comment"]) {
+        form.elements[name].value = match[name] ?? "";
+      }
+      const [own, opponent] = matchLegends(match);
+      for (const [field, value] of [["legend_a", own], ["legend_b", opponent]]) {
+        form.elements[field].value = names.find((name) => legendKey(name) === legendKey(value || "")) || "";
+      }
+    }
   } else if (current === "decks" && $("#legend-filter").value) {
     form.elements.legend.value = legends().find((name) => legendKey(name) === $("#legend-filter").value);
   }
@@ -746,8 +813,10 @@ form.addEventListener("submit", async (event) => {
       entry.deck_a ||= null;
       entry.player_a ||= null;
       entry.player_b ||= null;
+      entry.match_type ||= null;
     }
-    if (shared) checked(await client.from("rift_" + view).insert(entry));
+    if (editingMatch) await updateMatch(editingMatch, entry);
+    else if (shared) checked(await client.from("rift_" + view).insert(entry));
     else await local(view, "add", { ...entry, id: localId(), created_at: new Date().toISOString() });
   } catch (error) {
     message.textContent = `Enregistrement impossible. ${error.message}`;
@@ -764,6 +833,43 @@ form.addEventListener("submit", async (event) => {
     status(`Entrée enregistrée. Actualisation impossible. ${error.message}`);
   }
 });
+
+async function updateMatch(previous, changes) {
+  const conflict = "Cette partie a changé depuis son ouverture. Ferme le formulaire, actualise la liste, puis rouvre la partie.";
+  const revision = previous.revision ?? 0;
+  if (shared) {
+    const updated = checked(await client.from("rift_matches").update(changes)
+      .eq("id", previous.id).eq("revision", revision).select("id"));
+    if (!updated.length) throw new Error(conflict);
+    return;
+  }
+  const merge = (entry) => {
+    if (!entry || (entry.revision ?? 0) !== revision) throw new Error(conflict);
+    return { ...entry, ...changes, revision: revision + 1 };
+  };
+  if (fallbackStore) {
+    const records = fallbackRecords("matches");
+    const updated = merge(records.find(({ id }) => id === previous.id));
+    updateFallback("matches", records.map((entry) => entry.id === previous.id ? updated : entry));
+    return;
+  }
+  await new Promise((resolve, reject) => {
+    const transaction = localDb.transaction("matches", "readwrite");
+    const store = transaction.objectStore("matches");
+    const request = store.get(previous.id);
+    let stale;
+    request.onsuccess = () => {
+      try {
+        store.put(merge(request.result));
+      } catch (error) {
+        stale = error;
+        transaction.abort();
+      }
+    };
+    transaction.oncomplete = resolve;
+    transaction.onabort = () => reject(stale || transaction.error);
+  });
+}
 
 async function openDeck(id) {
   const deck = shared
@@ -881,7 +987,7 @@ document.querySelectorAll("dialog .close").forEach((button) => button.addEventLi
 editor.addEventListener("cancel", (event) => { if (saving) event.preventDefault(); });
 editor.addEventListener("close", () => { ++imageRequest; });
 $("#legend-filter").addEventListener("change", render);
-$("#add").addEventListener("click", openEditor);
+$("#add").addEventListener("click", () => openEditor());
 $("#refresh").addEventListener("click", () => refresh().then(() => status()).catch(showError));
 document.addEventListener("visibilitychange", () => {
   if (shared && member && !document.hidden) refresh().catch(showError);
