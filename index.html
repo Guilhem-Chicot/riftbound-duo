@@ -75,13 +75,28 @@ input { background:#151d28; color:var(--ink); }
 .deck-cards strong { color:#a0dbed; flex:none; }
 .card-tile { position:relative; width:1.65rem; height:1.15rem; flex:none; overflow:hidden; border-radius:.16rem; background:#273648; }
 .card-tile img { width:100%; height:100%; object-fit:cover; object-position:50% 30%; }
+
+#site-tabs { display:flex; gap:.4rem; width:auto; border:0; }
+#site-tabs [aria-pressed="true"], #profile-views [aria-pressed="true"] { border-color:var(--gold); color:var(--gold); }
+.profile-group { margin-bottom:1.35rem; }
+.profile-group h2 { font-size:1.15rem; margin:.35rem 0 .6rem; }
+.profile-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%, 15rem),1fr)); gap:.65rem; }
+.profile-card { display:flex; align-items:center; gap:.65rem; text-align:left; min-width:0; }
+.profile-card strong, .profile-card .meta { display:block; overflow-wrap:anywhere; }
+#deck-profile-detail { width:min(940px,calc(100% - 24px)); max-height:90dvh; border:1px solid var(--line); border-radius:.8rem; background:#101620; color:var(--ink); padding:1rem; }
+#deck-profile-detail::backdrop { background:#080d16cc; }
+#profile-views { display:flex; flex-wrap:wrap; gap:.4rem; margin-top:.75rem; }
+.frequency-cards li { display:flex; flex-wrap:wrap; justify-content:space-between; }
 </style>
 </head>
 <body>
 <header><div class="wrap"><span class="brand">Riftbound Duo</span><button id="logout" hidden>Déconnexion</button></div></header>
 <main class="wrap">
-  <nav aria-label="Navigation"><span aria-current="page">Historique</span></nav>
-  <div class="heading"><h1>Historique</h1><button id="refresh" hidden>Actualiser</button></div>
+  <nav id="site-tabs" aria-label="Navigation" hidden>
+    <button id="history-tab" type="button" aria-pressed="true">Historique</button>
+    <button id="decks-tab" type="button" aria-pressed="false">Decklists</button>
+  </nav>
+  <div class="heading"><h1 id="page-title">Historique</h1><button id="refresh" hidden>Actualiser</button></div>
   <p id="status" role="status">Connexion à Supabase…</p>
   <form id="login" hidden>
     <label>E-mail<input name="email" type="email" autocomplete="username" required></label>
@@ -101,11 +116,18 @@ input { background:#151d28; color:var(--ink); }
     <span id="page-label" aria-live="polite"></span>
     <button id="next" type="button">Suivante</button>
   </nav>
+  <div id="deck-profiles" hidden></div>
 </main>
 <dialog id="match-detail" aria-labelledby="detail-title">
   <div class="detail-heading"><h2 id="detail-title"></h2><form method="dialog"><button>Fermer</button></form></div>
   <label id="detail-game-label" hidden>Manche<select id="detail-game"></select></label>
   <div id="deck-detail-content" aria-live="polite"></div>
+</dialog>
+<dialog id="deck-profile-detail" aria-labelledby="profile-title">
+  <div class="detail-heading"><h2 id="profile-title"></h2><form method="dialog"><button>Fermer</button></form></div>
+  <div id="profile-views" aria-label="Vue de la decklist"></div>
+  <p id="profile-note" class="meta"></p>
+  <div id="profile-content" aria-live="polite"></div>
 </dialog>
 <script>
 "use strict";
@@ -115,6 +137,8 @@ const dateFormat = new Intl.DateTimeFormat("fr-FR", { dateStyle:"medium", timeSt
 let client;
 let requestNumber = 0;
 let history = [];
+let currentView = "history";
+let activeProfile = null;
 let currentPage = 0;
 const matchesPerPage = 20;
 
@@ -379,6 +403,188 @@ function openMatch(match) {
   void showMatchGame(match.games[0]);
 }
 
+const cardTypes = {"OGN-001":"Unit","OGN-002":"Unit","OGN-003":"Unit","OGN-004":"Spell","OGN-005":"Spell","OGN-006":"Unit","OGN-008":"Spell","OGN-009":"Spell","OGN-010":"Unit","OGN-011":"Unit","OGN-012":"Unit","OGN-013":"Unit","OGN-014":"Spell","OGN-015":"Unit","OGN-016":"Unit","OGN-017":"Gear","OGN-018":"Unit","OGN-019":"Unit","OGN-020":"Unit","OGN-021":"Gear","OGN-022":"Spell","OGN-023":"Gear","OGN-024":"Spell","OGN-025":"Spell","OGN-026":"Unit","OGN-027":"Unit","OGN-027A":"Unit","OGN-028":"Unit","OGN-029":"Spell","OGN-030":"Unit","OGN-030A":"Unit","OGN-031":"Unit","OGN-032":"Gear","OGN-033":"Spell","OGN-034":"Unit","OGN-035":"Unit","OGN-036":"Unit","OGN-037":"Unit","OGN-038":"Unit","OGN-039":"Unit","OGN-039A":"Unit","OGN-040":"Gear","OGN-041":"Unit","OGN-041A":"Unit","OGN-043":"Spell","OGN-044":"Unit","OGN-045":"Spell","OGN-046":"Spell","OGN-047":"Spell","OGN-048":"Spell","OGN-049":"Unit","OGN-050":"Spell","OGN-051":"Unit","OGN-052":"Unit","OGN-053":"Spell","OGN-054":"Unit","OGN-055":"Unit","OGN-056":"Unit","OGN-057":"Spell","OGN-058":"Spell","OGN-059":"Unit","OGN-060":"Gear","OGN-061":"Unit","OGN-062":"Spell","OGN-063":"Gear","OGN-064":"Spell","OGN-065":"Unit","OGN-066":"Unit","OGN-066A":"Unit","OGN-067":"Unit","OGN-068":"Unit","OGN-069":"Spell","OGN-070":"Unit","OGN-071":"Spell","OGN-072":"Gear","OGN-073":"Unit","OGN-074":"Unit","OGN-075":"Unit","OGN-076":"Unit","OGN-076A":"Unit","OGN-077":"Gear","OGN-078":"Unit","OGN-078A":"Unit","OGN-079":"Unit","OGN-079A":"Unit","OGN-080":"Spell","OGN-081":"Gear","OGN-082":"Unit","OGN-083":"Spell","OGN-084":"Unit","OGN-085":"Spell","OGN-086":"Unit","OGN-087":"Unit","OGN-088":"Unit","OGN-090":"Gear","OGN-091":"Unit","OGN-092":"Unit","OGN-093":"Spell","OGN-094":"Spell","OGN-095":"Spell","OGN-096":"Unit","OGN-097":"Unit","OGN-098":"Gear","OGN-099":"Gear","OGN-100":"Unit","OGN-101":"Gear","OGN-102":"Spell","OGN-103":"Unit","OGN-104":"Spell","OGN-105":"Spell","OGN-106":"Unit","OGN-107":"Unit","OGN-108":"Spell","OGN-109":"Unit","OGN-110":"Unit","OGN-111":"Unit","OGN-112":"Unit","OGN-112A":"Unit","OGN-113":"Unit","OGN-114":"Spell","OGN-115":"Spell","OGN-116":"Unit","OGN-117":"Unit","OGN-117A":"Unit","OGN-118":"Unit","OGN-119":"Unit","OGN-119A":"Unit","OGN-120":"Gear","OGN-121":"Unit","OGN-121A":"Unit","OGN-122":"Spell","OGN-123":"Spell","OGN-124":"Gear","OGN-125":"Unit","OGN-127":"Spell","OGN-128":"Spell","OGN-129":"Spell","OGN-130":"Unit","OGN-131":"Unit","OGN-132":"Unit","OGN-133":"Spell","OGN-134":"Spell","OGN-135":"Unit","OGN-136":"Unit","OGN-137":"Unit","OGN-138":"Spell","OGN-139":"Unit","OGN-140":"Unit","OGN-141":"Unit","OGN-142":"Unit","OGN-143":"Gear","OGN-144":"Spell","OGN-145":"Spell","OGN-146":"Spell","OGN-147":"Unit","OGN-148":"Unit","OGN-149":"Unit","OGN-150":"Unit","OGN-151":"Unit","OGN-151A":"Unit","OGN-152":"Gear","OGN-153":"Spell","OGN-154":"Spell","OGN-155":"Unit","OGN-156":"Spell","OGN-157":"Unit","OGN-158":"Unit","OGN-158A":"Unit","OGN-159":"Unit","OGN-160":"Gear","OGN-161":"Unit","OGN-162":"Unit","OGN-162A":"Unit","OGN-163":"Gear","OGN-164":"Unit","OGN-164A":"Unit","OGN-165":"Unit","OGN-167":"Unit","OGN-168":"Spell","OGN-169":"Spell","OGN-170":"Spell","OGN-171":"Unit","OGN-172":"Spell","OGN-173":"Spell","OGN-174":"Unit","OGN-175":"Unit","OGN-176":"Unit","OGN-177":"Unit","OGN-178":"Unit","OGN-179":"Spell","OGN-180":"Spell","OGN-181":"Gear","OGN-182":"Gear","OGN-183":"Spell","OGN-184":"Gear","OGN-185":"Unit","OGN-186":"Gear","OGN-187":"Spell","OGN-188":"Unit","OGN-189":"Unit","OGN-190":"Unit","OGN-191":"Unit","OGN-192":"Unit","OGN-193":"Unit","OGN-193A":"Unit","OGN-194":"Unit","OGN-195":"Unit","OGN-196":"Unit","OGN-197":"Unit","OGN-197A":"Unit","OGN-198":"Spell","OGN-199":"Unit","OGN-200":"Unit","OGN-201":"Spell","OGN-202":"Unit","OGN-202A":"Unit","OGN-203":"Spell","OGN-204":"Gear","OGN-205":"Unit","OGN-205A":"Unit","OGN-206":"Spell","OGN-207":"Spell","OGN-208":"Unit","OGN-209":"Spell","OGN-210":"Unit","OGN-211":"Unit","OGN-212":"Gear","OGN-213":"Spell","OGN-215":"Unit","OGN-216":"Unit","OGN-217":"Unit","OGN-218":"Unit","OGN-219":"Unit","OGN-220":"Spell","OGN-221":"Spell","OGN-222":"Unit","OGN-223":"Unit","OGN-224":"Spell","OGN-225":"Unit","OGN-226":"Unit","OGN-227":"Gear","OGN-228":"Gear","OGN-229":"Spell","OGN-230":"Unit","OGN-231":"Unit","OGN-232":"Unit","OGN-233":"Spell","OGN-234":"Unit","OGN-235":"Unit","OGN-236":"Unit","OGN-237":"Spell","OGN-238":"Unit","OGN-238A":"Unit","OGN-239":"Unit","OGN-240":"Unit","OGN-240A":"Unit","OGN-241":"Unit","OGN-242":"Gear","OGN-243":"Unit","OGN-243A":"Unit","OGN-244":"Spell","OGN-245":"Gear","OGN-246":"Unit","OGN-246A":"Unit","OGN-248":"Spell","OGN-250":"Spell","OGN-252":"Spell","OGN-254":"Spell","OGN-256":"Spell","OGN-258":"Spell","OGN-260":"Spell","OGN-262":"Spell","OGN-264":"Spell","OGN-266":"Spell","OGN-268":"Spell","OGN-270":"Spell","OGN-271":"Unit","OGN-272":"Unit","OGN-273":"Unit","OGN-274":"Unit","OGS-001":"Unit","OGS-002":"Spell","OGS-003":"Spell","OGS-004":"Unit","OGS-005":"Unit","OGS-006":"Unit","OGS-007":"Unit","OGS-008":"Spell","OGS-009":"Unit","OGS-010":"Unit","OGS-011":"Spell","OGS-012":"Spell","OGS-013":"Unit","OGS-014":"Unit","OGS-015":"Spell","OGS-016":"Unit","OGS-018":"Unit","OGS-020":"Spell","OGS-022":"Spell","OGS-024":"Spell","RAD-001":"Unit","RAD-002":"Gear","RAD-003":"Unit","RAD-004":"Spell","RAD-005":"Unit","RAD-007":"Gear","RAD-008":"Unit","RAD-010":"Spell","RAD-011":"Unit","RAD-012":"Unit","RAD-013":"Spell","RAD-014":"Unit","RAD-015":"Unit","RAD-016":"Spell","RAD-017":"Gear","RAD-018":"Unit","RAD-019":"Unit","RAD-020":"Unit","RAD-020A":"Unit","RAD-021":"Unit","RAD-021A":"Unit","RAD-023":"Unit","RAD-023A":"Unit","RAD-024":"Gear","RAD-025":"Unit","RAD-027":"Unit","RAD-028":"Spell","RAD-029":"Spell","RAD-030":"Unit","RAD-031":"Unit","RAD-032":"Spell","RAD-033":"Gear","RAD-035":"Unit","RAD-036":"Unit","RAD-037":"Unit","RAD-038":"Unit","RAD-039":"Unit","RAD-040":"Unit","RAD-042":"Unit","RAD-042A":"Unit","RAD-043":"Unit","RAD-043A":"Unit","RAD-044":"Unit","RAD-045":"Unit","RAD-045A":"Unit","RAD-046":"Spell","RAD-048":"Spell","RAD-050":"Unit","RAD-051":"Spell","RAD-052":"Gear","RAD-053":"Unit","RAD-054":"Unit","RAD-055":"Unit","RAD-056":"Gear","RAD-057":"Unit","RAD-058":"Unit","RAD-059":"Unit","RAD-060":"Unit","RAD-061":"Unit","RAD-061A":"Unit","RAD-062":"Gear","RAD-063":"Unit","RAD-064":"Spell","RAD-065":"Unit","RAD-065A":"Unit","RAD-066":"Unit","RAD-067":"Unit","RAD-068":"Unit","RAD-068A":"Unit","RAD-069":"Spell","RAD-070":"Spell","RAD-071":"Gear","RAD-072":"Spell","RAD-073":"Gear","RAD-074":"Unit","RAD-075":"Unit","RAD-076":"Unit","RAD-077":"Unit","RAD-078":"Unit","RAD-079":"Spell","RAD-080":"Unit","RAD-081":"Unit","RAD-082":"Spell","RAD-083":"Unit","RAD-084":"Spell","RAD-085":"Unit","RAD-086":"Unit","RAD-086A":"Unit","RAD-087":"Unit","RAD-088":"Unit","RAD-089":"Gear","RAD-090":"Unit","RAD-090A":"Unit","RAD-091":"Unit","RAD-091A":"Unit","RAD-092":"Unit","RAD-093":"Unit","RAD-094":"Unit","RAD-095":"Unit","RAD-096":"Spell","RAD-097":"Spell","RAD-098":"Spell","RAD-099":"Unit","RAD-100":"Spell","RAD-101":"Gear","RAD-102":"Spell","RAD-103":"Unit","RAD-105":"Unit","RAD-106":"Gear","RAD-107":"Unit","RAD-108":"Unit","RAD-109":"Unit","RAD-109A":"Unit","RAD-110":"Unit","RAD-111":"Gear","RAD-112":"Unit","RAD-112A":"Unit","RAD-113":"Unit","RAD-114":"Unit","RAD-114A":"Unit","RAD-115":"Unit","RAD-116":"Gear","RAD-117":"Spell","RAD-118":"Unit","RAD-119":"Unit","RAD-120":"Gear","RAD-122":"Unit","RAD-124":"Gear","RAD-125":"Unit","RAD-126":"Unit","RAD-128":"Unit","RAD-129":"Unit","RAD-130":"Spell","RAD-131":"Spell","RAD-132":"Unit","RAD-133":"Unit","RAD-133A":"Unit","RAD-135":"Spell","RAD-136":"Unit","RAD-137":"Unit","RAD-137A":"Unit","RAD-138":"Unit","RAD-138A":"Unit","RAD-140":"Spell","RAD-142":"Spell","RAD-144":"Spell","RAD-146":"Gear","RAD-148":"Spell","RAD-150":"Gear","RAD-152":"Spell","RAD-154":"Spell","RAD-156":"Gear","RAD-167":"Unit","RAD-177":"Unit","RAD-178":"Unit","RAD-179":"Unit","RAD-180":"Unit","RAD-181":"Unit","RAD-182":"Unit","RAD-183":"Unit","RAD-SP1":"Unit","RAD-SP2":"Unit","RAD-SP3":"Unit","RAD-SP4":"Unit","RAD-SP5":"Unit","SFD-001":"Spell","SFD-002":"Unit","SFD-003":"Spell","SFD-004":"Spell","SFD-005":"Spell","SFD-006":"Unit","SFD-007":"Unit","SFD-008":"Unit","SFD-009":"Gear","SFD-010":"Unit","SFD-011":"Spell","SFD-012":"Unit","SFD-013":"Unit","SFD-014":"Unit","SFD-015":"Unit","SFD-016":"Gear","SFD-017":"Spell","SFD-018":"Unit","SFD-019":"Gear","SFD-020":"Unit","SFD-020A":"Unit","SFD-021":"Unit","SFD-022":"Gear","SFD-023":"Spell","SFD-024":"Unit","SFD-025":"Unit","SFD-026":"Unit","SFD-026A":"Unit","SFD-027":"Unit","SFD-028":"Unit","SFD-028A":"Unit","SFD-029":"Unit","SFD-029A":"Unit","SFD-030":"Gear","SFD-031":"Spell","SFD-032":"Unit","SFD-033":"Gear","SFD-034":"Spell","SFD-035":"Unit","SFD-036":"Unit","SFD-037":"Unit","SFD-038":"Unit","SFD-039":"Unit","SFD-040":"Spell","SFD-041":"Unit","SFD-042":"Gear","SFD-043":"Spell","SFD-044":"Unit","SFD-045":"Spell","SFD-046":"Gear","SFD-047":"Unit","SFD-048":"Unit","SFD-049":"Unit","SFD-050":"Unit","SFD-050A":"Unit","SFD-051":"Gear","SFD-052":"Gear","SFD-053":"Unit","SFD-054":"Unit","SFD-054A":"Unit","SFD-055":"Unit","SFD-056":"Gear","SFD-057":"Unit","SFD-057A":"Unit","SFD-058":"Unit","SFD-058A":"Unit","SFD-059":"Gear","SFD-060":"Unit","SFD-061":"Unit","SFD-062":"Unit","SFD-063":"Gear","SFD-064":"Gear","SFD-065":"Unit","SFD-066":"Spell","SFD-067":"Unit","SFD-068":"Unit","SFD-069":"Unit","SFD-070":"Spell","SFD-071":"Unit","SFD-072":"Unit","SFD-073":"Gear","SFD-074":"Unit","SFD-075":"Unit","SFD-076":"Spell","SFD-077":"Spell","SFD-078":"Gear","SFD-079":"Unit","SFD-080":"Spell","SFD-081":"Unit","SFD-082":"Unit","SFD-082A":"Unit","SFD-083":"Gear","SFD-084":"Unit","SFD-085":"Unit","SFD-085A":"Unit","SFD-086":"Gear","SFD-087":"Spell","SFD-088":"Unit","SFD-088A":"Unit","SFD-089":"Unit","SFD-089A":"Unit","SFD-090":"Gear","SFD-091":"Unit","SFD-092":"Unit","SFD-093":"Unit","SFD-094":"Unit","SFD-095":"Gear","SFD-096":"Unit","SFD-097":"Spell","SFD-098":"Unit","SFD-099":"Unit","SFD-100":"Unit","SFD-101":"Unit","SFD-102":"Gear","SFD-103":"Unit","SFD-104":"Gear","SFD-105":"Unit","SFD-106":"Spell","SFD-107":"Spell","SFD-108":"Gear","SFD-109":"Unit","SFD-110":"Unit","SFD-110A":"Unit","SFD-111":"Spell","SFD-112":"Unit","SFD-113":"Unit","SFD-113A":"Unit","SFD-114":"Spell","SFD-115":"Gear","SFD-116":"Unit","SFD-117":"Gear","SFD-118":"Gear","SFD-119":"Unit","SFD-119A":"Unit","SFD-120":"Unit","SFD-120A":"Unit","SFD-121":"Unit","SFD-122":"Spell","SFD-123":"Unit","SFD-124":"Gear","SFD-125":"Unit","SFD-126":"Unit","SFD-127":"Unit","SFD-128":"Unit","SFD-129":"Spell","SFD-130":"Unit","SFD-131":"Unit","SFD-132":"Unit","SFD-133":"Gear","SFD-134":"Gear","SFD-135":"Spell","SFD-136":"Spell","SFD-137":"Unit","SFD-138":"Unit","SFD-139":"Gear","SFD-140":"Unit","SFD-141":"Unit","SFD-141A":"Unit","SFD-142":"Unit","SFD-143":"Unit","SFD-143A":"Unit","SFD-144":"Gear","SFD-145":"Spell","SFD-146":"Unit","SFD-147":"Spell","SFD-148":"Unit","SFD-148A":"Unit","SFD-149":"Unit","SFD-149A":"Unit","SFD-150":"Gear","SFD-151":"Spell","SFD-152":"Unit","SFD-153":"Gear","SFD-154":"Spell","SFD-155":"Unit","SFD-156":"Unit","SFD-157":"Unit","SFD-158":"Unit","SFD-159":"Unit","SFD-160":"Unit","SFD-161":"Gear","SFD-162":"Spell","SFD-163":"Spell","SFD-164":"Spell","SFD-165":"Unit","SFD-166":"Spell","SFD-167":"Unit","SFD-168":"Gear","SFD-169":"Gear","SFD-170":"Unit","SFD-170A":"Unit","SFD-171":"Unit","SFD-171A":"Unit","SFD-172":"Gear","SFD-173":"Unit","SFD-174":"Unit","SFD-175":"Unit","SFD-176":"Unit","SFD-177":"Unit","SFD-177A":"Unit","SFD-178":"Gear","SFD-179":"Unit","SFD-180":"Unit","SFD-180A":"Unit","SFD-182":"Spell","SFD-184":"Spell","SFD-186":"Gear","SFD-188":"Spell","SFD-190":"Gear","SFD-191":"Gear","SFD-192":"Gear","SFD-194":"Spell","SFD-196":"Spell","SFD-198":"Spell","SFD-200":"Spell","SFD-202":"Spell","SFD-204":"Spell","SFD-206":"Spell","SFD-222":"Gear","SFD-223*":"Unit","SFD-223":"Unit","SFD-224*":"Unit","SFD-224":"Unit","SFD-225*":"Unit","SFD-225":"Unit","SFD-226":"Gear","SFD-227*":"Unit","SFD-227":"Unit","SFD-228*":"Unit","SFD-228":"Unit","SFD-229":"Gear","SFD-230*":"Unit","SFD-230":"Unit","SFD-231":"Gear","SFD-232*":"Unit","SFD-232":"Unit","SFD-233*":"Unit","SFD-233":"Unit","SFD-234":"Gear","SFD-235*":"Unit","SFD-235":"Unit","SFD-236*":"Unit","SFD-236":"Unit","SFD-237*":"Unit","SFD-237":"Unit","SFD-238":"Gear","SFD-239*":"Unit","SFD-239":"Unit","SFD-T03":"Gear","UNL-001":"Unit","UNL-002":"Unit","UNL-003":"Unit","UNL-004":"Unit","UNL-005":"Unit","UNL-006":"Unit","UNL-007":"Spell","UNL-008":"Unit","UNL-009":"Spell","UNL-010":"Spell","UNL-011":"Gear","UNL-012":"Unit","UNL-013":"Spell","UNL-014":"Spell","UNL-015":"Spell","UNL-016":"Unit","UNL-017":"Spell","UNL-018":"Unit","UNL-019":"Gear","UNL-020":"Spell","UNL-021":"Unit","UNL-022":"Unit","UNL-022A":"Unit","UNL-023":"Unit","UNL-024":"Unit","UNL-024A":"Unit","UNL-025":"Unit","UNL-026":"Unit","UNL-027":"Unit","UNL-028":"Unit","UNL-028A":"Unit","UNL-029":"Unit","UNL-029A":"Unit","UNL-030":"Unit","UNL-030A":"Unit","UNL-031":"Spell","UNL-032":"Spell","UNL-033":"Unit","UNL-034":"Unit","UNL-035":"Unit","UNL-036":"Unit","UNL-037":"Unit","UNL-038":"Spell","UNL-039":"Gear","UNL-040":"Unit","UNL-041":"Unit","UNL-042":"Spell","UNL-043":"Unit","UNL-044":"Spell","UNL-045":"Gear","UNL-046":"Spell","UNL-047":"Unit","UNL-048":"Unit","UNL-049":"Gear","UNL-050":"Unit","UNL-051":"Unit","UNL-051A":"Unit","UNL-052":"Unit","UNL-053":"Unit","UNL-054":"Spell","UNL-055":"Unit","UNL-055A":"Unit","UNL-056":"Unit","UNL-057":"Unit","UNL-058":"Unit","UNL-058A":"Unit","UNL-059":"Unit","UNL-059A":"Unit","UNL-060":"Unit","UNL-060A":"Unit","UNL-061":"Spell","UNL-062":"Unit","UNL-063":"Spell","UNL-064":"Unit","UNL-065":"Unit","UNL-066":"Spell","UNL-067":"Unit","UNL-068":"Unit","UNL-069":"Spell","UNL-070":"Spell","UNL-071":"Unit","UNL-072":"Spell","UNL-073":"Spell","UNL-074":"Gear","UNL-075":"Unit","UNL-076":"Unit","UNL-077":"Unit","UNL-078":"Gear","UNL-079":"Unit","UNL-079A":"Unit","UNL-080":"Unit","UNL-081":"Unit","UNL-082":"Unit","UNL-082A":"Unit","UNL-083":"Spell","UNL-084":"Unit","UNL-085":"Gear","UNL-086":"Unit","UNL-087":"Unit","UNL-087A":"Unit","UNL-088":"Gear","UNL-089":"Unit","UNL-089A":"Unit","UNL-090":"Unit","UNL-090A":"Unit","UNL-091":"Spell","UNL-092":"Unit","UNL-093":"Unit","UNL-094":"Unit","UNL-095":"Spell","UNL-096":"Gear","UNL-097":"Unit","UNL-098":"Unit","UNL-099":"Unit","UNL-100":"Unit","UNL-101":"Spell","UNL-102":"Unit","UNL-103":"Spell","UNL-104":"Unit","UNL-105":"Unit","UNL-106":"Spell","UNL-107":"Spell","UNL-108":"Unit","UNL-109":"Gear","UNL-110":"Spell","UNL-111":"Unit","UNL-112":"Unit","UNL-113":"Unit","UNL-113A":"Unit","UNL-114":"Unit","UNL-115":"Unit","UNL-116":"Unit","UNL-116A":"Unit","UNL-117":"Unit","UNL-118":"Unit","UNL-118A":"Unit","UNL-119":"Unit","UNL-119A":"Unit","UNL-120":"Unit","UNL-120A":"Unit","UNL-121":"Unit","UNL-122":"Unit","UNL-123":"Unit","UNL-124":"Spell","UNL-125":"Spell","UNL-126":"Unit","UNL-127":"Unit","UNL-128":"Spell","UNL-129":"Unit","UNL-130":"Unit","UNL-131":"Spell","UNL-132":"Unit","UNL-133":"Gear","UNL-134":"Spell","UNL-135":"Unit","UNL-136":"Gear","UNL-137":"Unit","UNL-138":"Gear","UNL-139":"Spell","UNL-140":"Spell","UNL-141":"Unit","UNL-142":"Spell","UNL-143":"Unit","UNL-143A":"Unit","UNL-144":"Unit","UNL-145":"Unit","UNL-145A":"Unit","UNL-146":"Unit","UNL-147":"Unit","UNL-147A":"Unit","UNL-148":"Gear","UNL-149":"Unit","UNL-149A":"Unit","UNL-150":"Unit","UNL-150A":"Unit","UNL-151":"Unit","UNL-152":"Unit","UNL-153":"Unit","UNL-154":"Unit","UNL-155":"Spell","UNL-156":"Unit","UNL-157":"Unit","UNL-158":"Gear","UNL-159":"Spell","UNL-160":"Unit","UNL-161":"Gear","UNL-162":"Unit","UNL-163":"Unit","UNL-164":"Unit","UNL-165":"Spell","UNL-166":"Unit","UNL-167":"Unit","UNL-168":"Spell","UNL-169":"Unit","UNL-170":"Unit","UNL-171":"Unit","UNL-172":"Unit","UNL-172A":"Unit","UNL-173":"Spell","UNL-174":"Gear","UNL-175":"Spell","UNL-176":"Unit","UNL-176A":"Unit","UNL-177":"Unit","UNL-177A":"Unit","UNL-178":"Unit","UNL-178A":"Unit","UNL-179":"Unit","UNL-179A":"Unit","UNL-180":"Spell","UNL-182":"Spell","UNL-184":"Spell","UNL-186":"Spell","UNL-188":"Gear","UNL-190":"Spell","UNL-192":"Spell","UNL-194":"Unit","UNL-196":"Unit","UNL-198":"Spell","UNL-200":"Spell","UNL-202":"Spell","UNL-204":"Spell","UNL-220":"Unit","UNL-221":"Unit","UNL-222":"Unit","UNL-223":"Unit","UNL-224":"Unit","UNL-225":"Unit","UNL-238":"Unit","UNL-T02":"Unit","UNL-T05":"Gear","UNL-T06":"Unit","UNL-T07":"Unit","VEN-001":"Unit","VEN-002":"Unit","VEN-003":"Spell","VEN-004":"Unit","VEN-005":"Unit","VEN-006":"Unit","VEN-007":"Unit","VEN-008":"Spell","VEN-009":"Unit","VEN-010":"Spell","VEN-011":"Gear","VEN-012":"Spell","VEN-013":"Unit","VEN-014":"Unit","VEN-015":"Spell","VEN-016":"Unit","VEN-017":"Unit","VEN-018":"Gear","VEN-019":"Unit","VEN-019A":"Unit","VEN-020":"Unit","VEN-021":"Unit","VEN-021A":"Unit","VEN-022":"Gear","VEN-023":"Unit","VEN-023A":"Unit","VEN-024":"Unit","VEN-025":"Unit","VEN-026":"Unit","VEN-027":"Gear","VEN-028":"Unit","VEN-029":"Unit","VEN-030":"Unit","VEN-031":"Spell","VEN-032":"Unit","VEN-033":"Unit","VEN-034":"Spell","VEN-035":"Spell","VEN-036":"Unit","VEN-037":"Unit","VEN-038":"Unit","VEN-038A":"Unit","VEN-039":"Spell","VEN-040":"Spell","VEN-041":"Unit","VEN-042":"Unit","VEN-042A":"Unit","VEN-043":"Unit","VEN-044":"Unit","VEN-045":"Gear","VEN-046":"Unit","VEN-046A":"Unit","VEN-047":"Unit","VEN-048":"Unit","VEN-049":"Spell","VEN-050":"Unit","VEN-051":"Spell","VEN-052":"Spell","VEN-053":"Unit","VEN-054":"Gear","VEN-055":"Unit","VEN-056":"Spell","VEN-057":"Unit","VEN-058":"Unit","VEN-059":"Spell","VEN-060":"Unit","VEN-061":"Spell","VEN-062":"Gear","VEN-063":"Unit","VEN-063A":"Unit","VEN-064":"Unit","VEN-065":"Unit","VEN-066":"Spell","VEN-067":"Gear","VEN-068":"Unit","VEN-068A":"Unit","VEN-069":"Unit","VEN-069A":"Unit","VEN-070":"Unit","VEN-071":"Unit","VEN-072":"Spell","VEN-073":"Gear","VEN-074":"Unit","VEN-075":"Gear","VEN-076":"Unit","VEN-077":"Gear","VEN-078":"Unit","VEN-079":"Unit","VEN-080":"Unit","VEN-081":"Spell","VEN-082":"Unit","VEN-083":"Spell","VEN-084":"Unit","VEN-084A":"Unit","VEN-085":"Spell","VEN-086":"Unit","VEN-087":"Gear","VEN-088":"Unit","VEN-088A":"Unit","VEN-089":"Spell","VEN-090":"Spell","VEN-091":"Unit","VEN-092":"Unit","VEN-092A":"Unit","VEN-093":"Unit","VEN-094":"Unit","VEN-095":"Unit","VEN-096":"Unit","VEN-097":"Unit","VEN-098":"Unit","VEN-099":"Unit","VEN-100":"Spell","VEN-101":"Unit","VEN-102":"Unit","VEN-103":"Spell","VEN-104":"Unit","VEN-105":"Spell","VEN-106":"Spell","VEN-107":"Spell","VEN-108":"Gear","VEN-109":"Unit","VEN-110":"Unit","VEN-110A":"Unit","VEN-111":"Unit","VEN-112":"Unit","VEN-112A":"Unit","VEN-113":"Unit","VEN-113A":"Unit","VEN-114":"Unit","VEN-115":"Unit","VEN-116":"Spell","VEN-117":"Unit","VEN-118":"Unit","VEN-119":"Unit","VEN-120":"Unit","VEN-121":"Unit","VEN-122":"Unit","VEN-123":"Unit","VEN-124":"Unit","VEN-125":"Unit","VEN-126":"Spell","VEN-127":"Spell","VEN-128":"Unit","VEN-129":"Unit","VEN-130":"Unit","VEN-131":"Spell","VEN-132":"Unit","VEN-133":"Gear","VEN-134":"Unit","VEN-135":"Unit","VEN-135A":"Unit","VEN-136":"Unit","VEN-136A":"Unit","VEN-137":"Gear","VEN-138":"Unit","VEN-138A":"Unit","VEN-140":"Spell","VEN-142":"Spell","VEN-144":"Spell","VEN-146":"Spell","VEN-148":"Spell","VEN-150":"Spell","VEN-152":"Spell","VEN-154":"Spell","VEN-156":"Spell","VEN-167":"Unit","VEN-168":"Unit","VEN-169":"Unit","VEN-170":"Unit","VEN-171":"Unit","VEN-172":"Unit","VEN-173":"Unit","VEN-174":"Unit","VEN-175":"Unit","VEN-176":"Unit","VEN-177":"Unit","VEN-178":"Unit","VEN-179":"Unit","VEN-180":"Unit","VEN-181":"Unit","VEN-182":"Unit","VEN-183":"Unit","VEN-184":"Unit","VEN-185":"Unit","VEN-186":"Unit","VEN-187":"Unit","VEN-188":"Unit","VEN-SP1":"Unit","VEN-SP2":"Unit","VEN-SP3":"Unit","VEN-SP4":"Unit","VEN-SP5":"Unit","VEN-SP6":"Unit","VEN-T04":"Unit"};
+
+function buildDeckProfiles(matches) {
+  const groups = new Map(trackedPlayerNames.map((name) => [playerNameKey(name), { name, legends:new Map() }]));
+  const games = matches.flatMap((match) => match.games)
+    .sort((a, b) => Number(b.startedAt ?? b.endedAt) - Number(a.startedAt ?? a.endedAt)
+      || b.id.localeCompare(a.id));
+  for (const game of games) {
+    const sides = players(game);
+    const winner = game["winnerPlayerIds[0]"];
+    const knownWinner = winner && sides.some((side) => side.id === winner);
+    sides.forEach((side, index) => {
+      const group = groups.get(playerNameKey(side.name));
+      if (!group || !side.legend?.trim()) return;
+      const key = playerNameKey(side.legend);
+      if (!group.legends.has(key)) group.legends.set(key, { player:group.name, legend:side.legend, games:[], wins:0, losses:0 });
+      const profile = group.legends.get(key);
+      profile.games.push({ id:game.id, index, time:game.startedAt ?? game.endedAt });
+      if (knownWinner && side.id) {
+        if (side.id === winner) profile.wins++;
+        else profile.losses++;
+      }
+    });
+  }
+  return groups;
+}
+
+function cardIdentity(card) {
+  return card.code ? card.code.toUpperCase().split("/")[0] : playerNameKey(card.name);
+}
+
+function countedCards(cards) {
+  const counts = new Map();
+  for (const card of cards) {
+    if (card.quantity === null) continue;
+    const key = cardIdentity(card);
+    const quantity = (counts.get(key)?.quantity ?? 0) + card.quantity;
+    counts.set(key, { ...card, quantity });
+  }
+  return counts;
+}
+
+function deckSignature(list) {
+  const normalized = [...parseDecklist(list)].map(([section, cards]) => [
+    section,
+    [...countedCards(cards)].map(([key, card]) => [key, card.quantity]).sort(),
+    cards.filter((card) => card.quantity === null).map((card) => card.name).sort(),
+  ]).sort(([a],[b]) => a.localeCompare(b));
+  return JSON.stringify(normalized);
+}
+
+function mostPlayedDeck(samples) {
+  const versions = new Map();
+  for (const sample of samples) {
+    if (!sample.list) continue;
+    const key = deckSignature(sample.list);
+    if (!versions.has(key)) versions.set(key, { ...sample, count:0 });
+    versions.get(key).count++;
+  }
+  return [...versions.values()].sort((a,b) => b.count - a.count)[0];
+}
+
+function cardFrequencies(samples, section) {
+  const stats = new Map();
+  for (const { list } of samples) {
+    for (const [key, card] of countedCards(parseDecklist(list).get(section) || [])) {
+      if (!stats.has(key)) stats.set(key, { ...card, appearances:0, copies:0 });
+      const stat = stats.get(key);
+      stat.appearances++;
+      stat.copies += card.quantity;
+    }
+  }
+  return [...stats.values()].sort((a,b) => b.appearances - a.appearances
+    || b.copies / b.appearances - a.copies / a.appearances || a.name.localeCompare(b.name, "fr"));
+}
+
+function renderDeckProfiles() {
+  const root = $("deck-profiles");
+  root.replaceChildren();
+  for (const { name, legends } of buildDeckProfiles(history).values()) {
+    const section = node("section", "", "profile-group");
+    section.append(node("h2", name));
+    if (!legends.size) {
+      section.append(node("p", "Aucune manche importée.", "meta"));
+    } else {
+      const grid = node("div", "", "profile-grid");
+      for (const item of [...legends.values()].sort((a,b) => a.legend.localeCompare(b.legend, "fr"))) {
+        const card = node("button", "", "profile-card");
+        card.type = "button";
+        const text = node("span");
+        const unknown = item.games.length - item.wins - item.losses;
+        text.append(node("strong", item.legend),
+          node("span", `${item.games.length} manche(s) · ${item.wins} V / ${item.losses} D${unknown ? ` · ${unknown} sans résultat` : ""}`, "meta"));
+        card.append(portrait(item.legend), text);
+        card.addEventListener("click", () => openDeckProfile(item));
+        grid.append(card);
+      }
+      section.append(grid);
+    }
+    root.append(section);
+  }
+}
+
+function renderFrequencyPanel(samples) {
+  const panel = node("div", "", "deck-grid");
+  const percent = new Intl.NumberFormat("fr-FR", { style:"percent", maximumFractionDigits:0 });
+  const decimal = new Intl.NumberFormat("fr-FR", { maximumFractionDigits:1 });
+  for (const [section, title] of [["maindeck","Deck principal"],["sideboard","Réserve"]]) {
+    const block = node("section", "", "match-deck");
+    block.append(node("h3", title));
+    const stats = cardFrequencies(samples, section);
+    if (!stats.length) block.append(node("p", "Aucune carte renseignée.", "meta"));
+    for (const [type, label] of [["Unit","Unités"],["Gear","Équipements"],["Spell","Sorts"],["other","Autres ou type inconnu"]]) {
+      const cards = stats.filter((card) => (cardTypes[cardIdentity(card)] || "other") === type);
+      if (!cards.length) continue;
+      const list = node("ul", "", "deck-cards frequency-cards");
+      for (const card of cards) {
+        const row = node("li");
+        row.append(node("span", card.name), node("span",
+          `${percent.format(card.appearances / samples.length)} (${card.appearances}/${samples.length}) · ${decimal.format(card.copies / card.appearances)} ex.`, "meta"));
+        list.append(row);
+      }
+      block.append(node("h4", label), list);
+    }
+    panel.append(block);
+  }
+  return panel;
+}
+
+async function openDeckProfile(profile) {
+  const dialog = $("deck-profile-detail");
+  const content = $("profile-content");
+  const controls = $("profile-views");
+  const note = $("profile-note");
+  const recent = profile.games.slice(0,20);
+  $("profile-title").textContent = `${profile.player} · ${profile.legend}`;
+  controls.replaceChildren();
+  note.textContent = "";
+  content.replaceChildren(node("p", "Chargement des listes…", "meta"));
+  activeProfile = profile;
+  dialog.showModal();
+  try {
+    const result = dataOrThrow(await client.rpc("rift_read_recent_decklists", { game_ids:[...new Set(recent.map((game) => game.id))] }));
+    if (!dialog.open || activeProfile !== profile) return;
+    const byId = new Map(result.map((row) => [row.id, row]));
+    const samples = recent.map((game) => {
+      const row = byId.get(game.id);
+      const list = game.index === 0 ? row?.player_a_list : row?.player_b_list;
+      return { ...game, list:list?.trim() || null };
+    });
+    const available = samples.filter((sample) => sample.list);
+    const views = [["latest","Dernière manche"],["popular","Version la plus jouée"],["frequency","Fréquence des cartes"]];
+    for (const [key, label] of views) {
+      const button = node("button", label);
+      button.type = "button";
+      button.addEventListener("click", () => paint(key));
+      controls.append(button);
+    }
+    const displayPlayer = { name:profile.player, legend:profile.legend };
+    const recentNote = `${available.length} liste(s) publique(s) disponible(s) sur ${recent.length} manche(s) récente(s) avec cette légende.`;
+    function paint(key) {
+      views.forEach(([view], index) => controls.children[index].setAttribute("aria-pressed", String(key === view)));
+      note.textContent = recentNote;
+      if (key === "frequency") {
+        note.textContent += " Fréquence calculée sur ces listes publiques. Moyenne d’exemplaires calculée quand la carte est présente.";
+        content.replaceChildren(available.length ? renderFrequencyPanel(available) : node("p", "Aucune liste publique à analyser."));
+        return;
+      }
+      const selected = key === "latest" ? samples[0] : mostPlayedDeck(available);
+      if (key === "popular" && selected) note.textContent += ` Liste retrouvée à l’identique dans ${selected.count} manche(s).`;
+      if (key === "latest" && selected?.time) {
+        const date = new Date(Number(selected.time));
+        if (Number.isFinite(date.getTime())) note.textContent = "Dernière manche, " + dateFormat.format(date) + ".";
+      }
+      content.replaceChildren(deckPanel(displayPlayer, selected?.list));
+    }
+    paint("latest");
+  } catch (error) {
+    if (dialog.open && activeProfile === profile) content.replaceChildren(node("p", error.message || "Impossible de charger les listes."));
+  }
+}
+
 function filterHistory(matches, player, format) {
   return matches.filter((match) =>
     (!format || match.format === format) &&
@@ -389,16 +595,29 @@ function renderPage() {
   const player = $("player-filter").value;
   const format = $("format-filter").value;
   const filtered = filterHistory(history, player, format);
-  $("no-filter-results").hidden = !history.length || filtered.length > 0;
+  $("no-filter-results").hidden = currentView !== "history" || !history.length || filtered.length > 0;
   const pageCount = Math.ceil(filtered.length / matchesPerPage);
   currentPage = Math.max(0, Math.min(currentPage, pageCount - 1));
   const start = currentPage * matchesPerPage;
   const page = filtered.slice(start, start + matchesPerPage);
   $("matches").replaceChildren(...page.map(matchRow));
-  $("pagination").hidden = pageCount < 2;
+  $("pagination").hidden = currentView !== "history" || pageCount < 2;
   $("page-label").textContent = pageCount ? `Page ${currentPage + 1} sur ${pageCount}` : "";
   $("previous").disabled = currentPage === 0;
   $("next").disabled = currentPage + 1 >= pageCount;
+}
+
+function setView(view) {
+  currentView = view;
+  const showHistory = view === "history";
+  $("page-title").textContent = showHistory ? "Historique" : "Decklists";
+  $("history-tab").setAttribute("aria-pressed", String(showHistory));
+  $("decks-tab").setAttribute("aria-pressed", String(!showHistory));
+  $("history-filters").hidden = !showHistory;
+  $("matches").hidden = !showHistory;
+  $("deck-profiles").hidden = showHistory;
+  if (!showHistory) renderDeckProfiles();
+  renderPage();
 }
 
 function changePage(step) {
@@ -434,7 +653,7 @@ async function refresh() {
     }
     gameDecklists.clear();
     history = buildHistory(rows);
-    renderPage();
+    setView(currentView);
     $("status").textContent = history.length ? "" : "Aucun match importé visible avec ce compte.";
   } catch (error) {
     if (request === requestNumber) showError(error);
@@ -448,6 +667,9 @@ async function setSession(session) {
   gameDecklists.clear();
   history = [];
   currentPage = 0;
+  setView("history");
+  $("site-tabs").hidden = true;
+  $("deck-profiles").replaceChildren();
   $("history-filters").hidden = true;
   $("player-filter").value = "";
   $("format-filter").value = "";
@@ -466,6 +688,7 @@ async function setSession(session) {
     return;
   }
   $("refresh").hidden = false;
+  $("site-tabs").hidden = false;
   $("history-filters").hidden = false;
   await refresh();
 }
@@ -526,6 +749,12 @@ for (const id of ["player-filter", "format-filter"]) {
     renderPage();
   });
 }
+$("history-tab").addEventListener("click", () => setView("history"));
+$("decks-tab").addEventListener("click", () => setView("decks"));
+$("deck-profile-detail").addEventListener("close", () => {
+  activeProfile = null;
+  $("profile-content").replaceChildren();
+});
 $("refresh").addEventListener("click", refresh);
 $("previous").addEventListener("click", () => changePage(-1));
 $("next").addEventListener("click", () => changePage(1));
