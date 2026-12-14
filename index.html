@@ -89,17 +89,33 @@ input { background:#151d28; color:var(--ink); }
 .frequency-cards li { display:flex; flex-wrap:wrap; justify-content:space-between; }
 
 #site-tabs { flex-wrap:wrap; }
+.matchups-wide { width:min(1720px, calc(100% - 28px)); }
 .matchup-matrix { overflow:auto; max-width:100%; }
-.winrate-matrix { border-collapse:separate; border-spacing:3px; white-space:nowrap; }
-.winrate-matrix caption { text-align:left; color:var(--muted); font-size:.875rem; padding:.3rem; }
-.winrate-matrix th, .winrate-matrix td { padding:.45rem .6rem; border-radius:.35rem; background:#1b2735; text-align:center; }
-.winrate-matrix th { background:#253344; }
-.winrate-matrix th:first-child { position:sticky; left:0; text-align:left; }
-.winrate-matrix td small { display:block; color:var(--muted); }
+.winrate-matrix {
+  --legend-width:4.15rem; --cell-width:3.75rem;
+  border-collapse:separate; border-spacing:2px; white-space:nowrap; font-variant-numeric:tabular-nums;
+}
+.winrate-matrix caption { text-align:left; color:var(--muted); font-size:.8rem; padding:.25rem; }
+.winrate-matrix th, .winrate-matrix td {
+  box-sizing:border-box; width:var(--cell-width); min-width:var(--cell-width);
+  padding:.2rem .18rem; border-radius:.25rem; background:#1b2735; text-align:center; line-height:1.15;
+}
+.winrate-matrix th { background:#253344; font-size:.68rem; font-weight:650; }
+.winrate-matrix th:first-child {
+  position:sticky; left:0; z-index:2; width:var(--legend-width); min-width:var(--legend-width);
+}
+.winrate-matrix .matrix-overall {
+  position:sticky; left:calc(var(--legend-width) + 2px); z-index:1;
+  background:#354039; border:1px solid #68644a;
+}
+.winrate-matrix td strong { font-size:.92rem; }
+.winrate-matrix td small { display:block; margin-top:.12rem; color:#b9c5d3; font-size:.68rem; }
 .winrate-matrix td.matrix-win { color:#b5edc7; background:#203a32; }
 .winrate-matrix td.matrix-loss { color:#ffb5be; background:#402832; }
-.matchup-label { display:inline-flex; align-items:center; gap:.4rem; }
-.matchup-label .portrait { width:1.55rem; }
+.winrate-matrix td.matrix-even { color:#f0d7a4; background:#3a3328; }
+.winrate-matrix td.matrix-empty { color:#8290a1; }
+.matchup-label { display:flex; flex-direction:column; align-items:center; gap:.15rem; white-space:normal; overflow-wrap:anywhere; }
+.matchup-label .portrait { width:1.35rem; border-radius:.4rem; }
 </style>
 </head>
 <body>
@@ -655,7 +671,8 @@ function matchupStats(matches, { player = "", format = "", days = 0 } = {}, now 
       const own = playerNameKey(side.legend);
       const other = playerNameKey(opponent.legend);
       if (!rows.has(own)) rows.set(own, { label:side.legend, cells:new Map() });
-      columns.set(other, opponent.legend);
+      if (!columns.has(other)) columns.set(other, { label:opponent.legend, total:0 });
+      columns.get(other).total++;
       const cells = rows.get(own).cells;
       if (!cells.has(other)) cells.set(other, { wins:0, total:0 });
       const cell = cells.get(other);
@@ -666,6 +683,26 @@ function matchupStats(matches, { player = "", format = "", days = 0 } = {}, now 
     if (included) matchCount++;
   }
   return { rows, columns, matchCount };
+}
+
+function orderedOpponents(columns) {
+  return [...columns].sort((a,b) => b[1].total - a[1].total || a[1].label.localeCompare(b[1].label, "fr"));
+}
+
+function overallMatchup(cells) {
+  const overall = { wins:0, total:0 };
+  for (const cell of cells.values()) {
+    overall.wins += cell.wins;
+    overall.total += cell.total;
+  }
+  return overall;
+}
+
+function compactLegend(label) {
+  const [champion, title] = label.split(/,\s*/, 2);
+  if (playerNameKey(champion) !== "master yi" || !title) return champion;
+  const suffix = { "Wuju Master":"WM", "Wuju Bladesman":"WB" }[title] || title;
+  return `${champion} · ${suffix}`;
 }
 
 function renderMatchups() {
@@ -684,34 +721,46 @@ function renderMatchups() {
   const header = (label, scope, withPortrait = true) => {
     const cell = node("th");
     cell.scope = scope;
+    cell.title = label;
+    cell.setAttribute("aria-label", label);
     const name = node("span", "", "matchup-label");
     if (withPortrait) name.append(portrait(label));
-    name.append(node("span", label));
+    name.append(node("span", withPortrait ? compactLegend(label) : label));
     cell.append(name);
     return cell;
   };
-  const names = [...columns].sort((a,b) => a[1].localeCompare(b[1], "fr"));
+  const names = orderedOpponents(columns);
   const table = node("table", "", "winrate-matrix");
-  table.append(node("caption", "Taux de victoire de la légende en ligne contre la légende en colonne"));
-  table.createTHead().insertRow().append(header("Légende jouée", "col", false),
-    ...names.map(([, label]) => header(label, "col")));
+  table.append(node("caption", "Taux de victoire contre chaque légende adverse, de la plus jouée à la moins jouée."));
+  const overallHeader = header("Global", "col", false);
+  overallHeader.classList.add("matrix-overall");
+  table.createTHead().insertRow().append(header("Jouée", "col", false), overallHeader,
+    ...names.map(([, { label, total }]) => {
+      const cell = header(label, "col");
+      cell.title = `${label} · ${total} résultat(s)`;
+      return cell;
+    }));
   const body = table.createTBody();
-  const percent = new Intl.NumberFormat("fr-FR", { style:"percent", maximumFractionDigits:1 });
+  const percent = new Intl.NumberFormat("fr-FR", { style:"percent", maximumFractionDigits:0 });
+  function resultCell(row, entry, overall = false) {
+    const cell = row.insertCell();
+    if (!entry) {
+      cell.textContent = "—";
+      cell.classList.add("matrix-empty");
+      cell.setAttribute("aria-label", "Aucun résultat");
+      return;
+    }
+    const rate = entry.wins / entry.total;
+    cell.classList.add(rate > .5 ? "matrix-win" : rate < .5 ? "matrix-loss" : "matrix-even");
+    if (overall) cell.classList.add("matrix-overall");
+    cell.title = `${entry.wins} victoire(s) sur ${entry.total} résultat(s)`;
+    cell.append(node("strong", percent.format(rate)), node("small", `${entry.wins}/${entry.total}`));
+  }
   for (const { label, cells } of [...rows.values()].sort((a,b) => a.label.localeCompare(b.label, "fr"))) {
     const row = body.insertRow();
     row.append(header(label, "row"));
-    for (const [key] of names) {
-      const cell = row.insertCell();
-      const entry = cells.get(key);
-      if (!entry) {
-        cell.textContent = "—";
-        cell.setAttribute("aria-label", "Aucun résultat");
-        continue;
-      }
-      const rate = entry.wins / entry.total;
-      if (rate !== .5) cell.classList.add(rate > .5 ? "matrix-win" : "matrix-loss");
-      cell.append(node("strong", percent.format(rate)), node("small", `${entry.wins}/${entry.total}`));
-    }
+    resultCell(row, overallMatchup(cells), true);
+    for (const [key] of names) resultCell(row, cells.get(key));
   }
   root.replaceChildren(table);
 }
@@ -721,6 +770,7 @@ function setView(view) {
   const showHistory = view === "history";
   const showDecks = view === "decks";
   const showMatchups = view === "matchups";
+  $("matchups-view").closest("main").classList.toggle("matchups-wide", showMatchups);
   $("page-title").textContent = { history:"Historique", decks:"Decklists", matchups:"Matchups" }[view];
   $("history-tab").setAttribute("aria-pressed", String(showHistory));
   $("decks-tab").setAttribute("aria-pressed", String(showDecks));
