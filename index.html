@@ -56,6 +56,25 @@ input { background:#151d28; color:var(--ink); }
   .identity span { font-size:.75rem; }
   .match { padding-inline:.45rem; }
 }
+
+.match { position:relative; }
+.match-open { position:absolute; inset:0; width:100%; border:0; background:transparent; color:transparent; }
+.match-open:hover { box-shadow:inset 0 0 0 1px var(--gold); }
+#match-detail { width:min(1020px, calc(100% - 24px)); max-height:90dvh; border:1px solid var(--line); border-radius:.8rem; background:#101620; color:var(--ink); padding:1rem; }
+#match-detail::backdrop { background:#080d16cc; }
+.detail-heading { display:flex; align-items:center; justify-content:space-between; gap:.75rem; }
+.detail-heading form { margin:0; }
+.detail-heading h2 { margin:0; font-size:clamp(1.05rem,3vw,1.55rem); }
+#detail-game-label { width:min(100%, 12rem); margin-block:.75rem; }
+.deck-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,21rem),1fr)); gap:1rem; margin-top:.75rem; }
+.match-deck { min-width:0; padding:.75rem; border:1px solid var(--line); border-radius:.55rem; background:#17212e; }
+.match-deck h3, .match-deck p { margin:0 0 .45rem; }
+.match-deck h4 { display:flex; justify-content:space-between; margin:.8rem 0 .25rem; padding-bottom:.2rem; border-bottom:1px solid var(--line); color:var(--muted); font-size:.8rem; }
+.deck-cards { list-style:none; padding:0; margin:0; }
+.deck-cards li { display:flex; align-items:center; gap:.4rem; min-height:1.55rem; font-size:.8rem; overflow-wrap:anywhere; }
+.deck-cards strong { color:#a0dbed; flex:none; }
+.card-tile { position:relative; width:1.65rem; height:1.15rem; flex:none; overflow:hidden; border-radius:.16rem; background:#273648; }
+.card-tile img { width:100%; height:100%; object-fit:cover; object-position:50% 30%; }
 </style>
 </head>
 <body>
@@ -83,6 +102,11 @@ input { background:#151d28; color:var(--ink); }
     <button id="next" type="button">Suivante</button>
   </nav>
 </main>
+<dialog id="match-detail" aria-labelledby="detail-title">
+  <div class="detail-heading"><h2 id="detail-title"></h2><form method="dialog"><button>Fermer</button></form></div>
+  <label id="detail-game-label" hidden>Manche<select id="detail-game"></select></label>
+  <div id="deck-detail-content" aria-live="polite"></div>
+</dialog>
 <script>
 "use strict";
 
@@ -145,7 +169,7 @@ function seriesSummary(games) {
   const winnerSide = sides.findIndex((player) => player.id && player.id === winner);
   if (hasGap || winners.size > 1 || (!inProgress && (winnerSide < 0 || score[winnerSide] !== 2))) partial = true;
   return {
-    sides, score, partial, inProgress, format:"BO3", time:first.startedAt ?? first.endedAt,
+    sides, games, score, partial, inProgress, format:"BO3", time:first.startedAt ?? first.endedAt,
     winnerId:!inProgress && winnerSide >= 0 ? winner : null,
   };
 }
@@ -164,7 +188,7 @@ function buildHistory(rows) {
     const winner = game["winnerPlayerIds[0]"];
     const winnerId = standalone && winner && sides.some((player) => player.id === winner) ? winner : null;
     matches.push({
-      sides, winnerId, score:standalone ? sides.map(({score}) => score) : null,
+      sides, games:[game], winnerId, score:standalone ? sides.map(({score}) => score) : null,
       format:standalone ? "BO1" : game.matchFormat === "bo3" ? "BO3" : "Format inconnu",
       partial:game.matchFormat === "bo3", time:game.startedAt ?? game.endedAt,
     });
@@ -228,8 +252,148 @@ function matchRow(match) {
   const center = node("strong", score, "score");
   center.title = match.format === "BO3" ? "Manches gagnées dans l’export" : "Points de la partie";
   matchup.append(side(match.sides[0], false, match.winnerId), center, side(match.sides[1], true, match.winnerId));
-  row.append(meta, matchup);
+  const open = node("button", "", "match-open");
+  open.type = "button";
+  open.setAttribute("aria-label", `Voir les decklists de ${match.sides.map((player) => player.name || "joueur inconnu").join(" contre ")}`);
+  open.addEventListener("click", () => openMatch(match));
+  row.append(meta, matchup, open);
   return row;
+}
+
+const deckSections = new Map([
+  ["legend", "Légende"], ["champion", "Champion"], ["maindeck", "Deck principal"],
+  ["sideboard", "Réserve"], ["battlefields", "Champs de bataille"], ["runes", "Runes"],
+]);
+
+function parseDecklist(text) {
+  const sections = new Map();
+  let section = "other";
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (line.endsWith(":")) {
+      section = line.slice(0, -1).trim().toLowerCase().replace(/\s+/g, "");
+      continue;
+    }
+    const card = /^(\d+)\s+(.+?)\s+\[([^\]]+)\]$/.exec(line);
+    if (!sections.has(section)) sections.set(section, []);
+    sections.get(section).push(card
+      ? { quantity:Number(card[1]), name:card[2], code:card[3] }
+      : { quantity:null, name:line, code:null });
+  }
+  return sections;
+}
+
+const cardCatalog = new Map();
+async function cardImageUrl(code) {
+  if (!cardCatalog.has(code)) {
+    const lookup = (async () => {
+      const response = await fetch("https://api.riftcodex.com/cards/riftbound/" + encodeURIComponent(code), {
+        signal:AbortSignal.timeout(6000),
+      });
+      if (!response.ok) return null;
+      const data = await response.json();
+      const cards = Array.isArray(data) ? data : data.items || [data];
+      const key = code.toLowerCase();
+      const exact = cards.find((card) => card.riftbound_id?.toLowerCase() === key);
+      const standard = cards.find((card) => card.riftbound_id?.toLowerCase().startsWith(key + "-")
+        && !card.metadata?.alternate_art && !card.metadata?.overnumbered);
+      const url = (exact || standard)?.media?.image_url;
+      return typeof url === "string" && url.startsWith("https://") ? url : null;
+    })().catch(() => null);
+    cardCatalog.set(code, lookup);
+  }
+  return cardCatalog.get(code);
+}
+
+async function loadCardImages(tiles) {
+  let index = 0;
+  async function load() {
+    while (index < tiles.length) {
+      const tile = tiles[index++];
+      if (!tile.isConnected || !$("match-detail").open) return;
+      const url = await cardImageUrl(tile.dataset.code);
+      if (!url || !tile.isConnected || !$("match-detail").open) continue;
+      const image = node("img");
+      image.alt = "";
+      image.loading = "lazy";
+      image.addEventListener("error", () => image.remove(), { once:true });
+      image.src = url;
+      tile.append(image);
+    }
+  }
+  await Promise.all(Array.from({ length:4 }, load));
+}
+
+function deckPanel(player, list) {
+  const panel = node("section", "", "match-deck");
+  panel.append(node("h3", player.name || "Joueur inconnu"), node("p", player.legend || "", "meta"));
+  if (!list?.trim()) {
+    panel.append(node("p", "Decklist indisponible.", "meta"));
+    return panel;
+  }
+  const sections = parseDecklist(list);
+  const names = new Set([...deckSections.keys(), ...sections.keys()]);
+  for (const section of names) {
+    const cards = sections.get(section);
+    if (!cards?.length) continue;
+    const block = node("section");
+    const header = node("h4", deckSections.get(section) || "Autres cartes");
+    if (cards.every((card) => card.quantity !== null)) {
+      header.append(node("small", String(cards.reduce((total, card) => total + card.quantity, 0))));
+    }
+    const entries = node("ul", "", "deck-cards");
+    for (const card of cards) {
+      const row = node("li");
+      if (card.code) {
+        const tile = node("span", "", "card-tile");
+        tile.dataset.code = card.code;
+        tile.title = card.code;
+        row.append(tile, node("strong", card.quantity + "×"));
+      }
+      row.append(node("span", card.name));
+      entries.append(row);
+    }
+    block.append(header, entries);
+    panel.append(block);
+  }
+  return panel;
+}
+
+let detailRequest = 0;
+async function showMatchGame(game) {
+  const request = ++detailRequest;
+  const content = $("deck-detail-content");
+  content.replaceChildren(node("p", "Chargement des decklists…", "meta"));
+  try {
+    const result = dataOrThrow(await client.rpc("rift_read_match_decklists", { game_id:game.id }));
+    if (request !== detailRequest || !$("match-detail").open) return;
+    const lists = result[0];
+    const sides = players(game);
+    const grid = node("div", "", "deck-grid");
+    grid.append(deckPanel(sides[0], lists?.player_a_list), deckPanel(sides[1], lists?.player_b_list));
+    content.replaceChildren(grid);
+    void loadCardImages([...grid.querySelectorAll("[data-code]")]);
+  } catch (error) {
+    if (request === detailRequest && $("match-detail").open) {
+      content.replaceChildren(node("p", error.message || "Les decklists n’ont pas pu être chargées."));
+    }
+  }
+}
+
+function openMatch(match) {
+  const dialog = $("match-detail");
+  const selector = $("detail-game");
+  $("detail-title").textContent = match.sides.map((player) => player.name || "Joueur inconnu").join(" – ");
+  selector.replaceChildren(...match.games.map((game, index) => {
+    const option = node("option", "Manche " + (game.gameNumber || index + 1));
+    option.value = String(index);
+    return option;
+  }));
+  selector.onchange = () => showMatchGame(match.games[Number(selector.value)]);
+  $("detail-game-label").hidden = match.games.length < 2;
+  dialog.showModal();
+  void showMatchGame(match.games[0]);
 }
 
 function filterHistory(matches, player, format) {
@@ -353,6 +517,10 @@ $("login").addEventListener("submit", async (event) => {
   } finally {
     button.disabled = false;
   }
+});
+$("match-detail").addEventListener("close", () => {
+  ++detailRequest;
+  $("deck-detail-content").replaceChildren();
 });
 $("logout").addEventListener("click", async () => {
   try {
