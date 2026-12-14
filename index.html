@@ -32,6 +32,14 @@ input { background:#151d28; color:var(--ink); }
 .matchup { display:grid; grid-template-columns:minmax(0,1fr) minmax(4rem,auto) minmax(0,1fr); align-items:center; gap:clamp(.3rem, 2vw, 1rem); }
 .side { display:flex; align-items:center; justify-content:flex-end; gap:.65rem; min-width:0; text-align:right; }
 .side.right { flex-direction:row-reverse; text-align:left; }
+.side { padding:.28rem .4rem; border:1px solid transparent; border-radius:.55rem; }
+.side.tracked { background:#343024; border-color:#766546; }
+.side.tracked.win { background:#183829; border-color:#489970; box-shadow:inset 0 0 1rem #59dc8b24, 0 0 .45rem #59dc8b30; }
+.side.tracked.loss { background:#3b2330; border-color:#b26875; box-shadow:inset 0 0 1rem #ff788924, 0 0 .45rem #ff788930; }
+.side .outcome { font-size:.75rem; font-weight:700; color:var(--gold); }
+.side.win .outcome { color:#a5ebbf; }
+.side.loss .outcome { color:#ffb5be; }
+#pagination { display:flex; justify-content:center; align-items:center; gap:.65rem; flex-wrap:wrap; margin-top:1rem; border:0; width:auto; padding:0; color:var(--ink); }
 .identity { min-width:0; overflow-wrap:anywhere; }
 .identity strong, .identity span { display:block; }
 .identity span { color:var(--muted); font-size:.85rem; }
@@ -57,7 +65,12 @@ input { background:#151d28; color:var(--ink); }
     <label>Mot de passe<input name="password" type="password" autocomplete="current-password" required></label>
     <button>Se connecter</button>
   </form>
-  <ul id="matches" aria-label="Matchs"></ul>
+  <ul id="matches" tabindex="-1" aria-label="Matchs"></ul>
+  <nav id="pagination" aria-label="Pages de l’historique" hidden>
+    <button id="previous" type="button">Précédente</button>
+    <span id="page-label" aria-live="polite"></span>
+    <button id="next" type="button">Suivante</button>
+  </nav>
 </main>
 <script>
 "use strict";
@@ -66,6 +79,24 @@ const $ = (id) => document.getElementById(id);
 const dateFormat = new Intl.DateTimeFormat("fr-FR", { dateStyle:"medium", timeStyle:"short" });
 let client;
 let requestNumber = 0;
+let history = [];
+let currentPage = 0;
+const matchesPerPage = 20;
+
+// Ajouter les pseudos RiftAtlas du groupe à cette liste.
+const trackedPlayers = new Set([
+  "Slimegeeko", "Blayd", "Lonely Poro", "Dekutorep", "Altastra", "Hécarim Benzema",
+].map(playerNameKey));
+
+function playerNameKey(name) {
+  return (name || "").trim().replace(/\s+/g, " ").normalize("NFC").toLocaleLowerCase("fr");
+}
+
+function playerOutcome(player, winnerId) {
+  if (!trackedPlayers.has(playerNameKey(player.name))) return null;
+  if (!winnerId || !player.id) return "pending";
+  return player.id === winnerId ? "win" : "loss";
+}
 
 function players(game) {
   return [0, 1].map((side) => {
@@ -101,7 +132,10 @@ function seriesSummary(games) {
   const winner = winners.size === 1 ? [...winners][0] : null;
   const winnerSide = sides.findIndex((player) => player.id && player.id === winner);
   if (hasGap || winners.size > 1 || (!inProgress && (winnerSide < 0 || score[winnerSide] !== 2))) partial = true;
-  return { sides, score, partial, inProgress, format:"BO3", time:first.startedAt ?? first.endedAt };
+  return {
+    sides, score, partial, inProgress, format:"BO3", time:first.startedAt ?? first.endedAt,
+    winnerId:!inProgress && winnerSide >= 0 ? winner : null,
+  };
 }
 
 function buildHistory(rows) {
@@ -115,8 +149,10 @@ function buildHistory(rows) {
     }
     const sides = players(game);
     const standalone = game.matchFormat === "bo1";
+    const winner = game["winnerPlayerIds[0]"];
+    const winnerId = standalone && winner && sides.some((player) => player.id === winner) ? winner : null;
     matches.push({
-      sides, score:standalone ? sides.map(({score}) => score) : null,
+      sides, winnerId, score:standalone ? sides.map(({score}) => score) : null,
       format:standalone ? "BO1" : game.matchFormat === "bo3" ? "BO3" : "Format inconnu",
       partial:game.matchFormat === "bo3", time:game.startedAt ?? game.endedAt,
     });
@@ -155,10 +191,15 @@ function portrait(legend) {
   return tile;
 }
 
-function side(player, right) {
+function side(player, right, winnerId) {
   const item = node("div", "", right ? "side right" : "side");
+  const outcome = playerOutcome(player, winnerId);
+  if (outcome) item.classList.add("tracked", outcome);
   const identity = node("div", "", "identity");
   identity.append(node("strong", player.name || "Joueur inconnu"), node("span", player.legend || "Légende inconnue"));
+  if (outcome === "win" || outcome === "loss") {
+    identity.append(node("span", outcome === "win" ? "Victoire" : "Défaite", "outcome"));
+  }
   item.append(identity, portrait(player.legend));
   return item;
 }
@@ -174,9 +215,27 @@ function matchRow(match) {
   const score = match.score ? match.score.map((value) => value ?? "—").join(" – ") : "—";
   const center = node("strong", score, "score");
   center.title = match.format === "BO3" ? "Manches gagnées dans l’export" : "Points de la partie";
-  matchup.append(side(match.sides[0], false), center, side(match.sides[1], true));
+  matchup.append(side(match.sides[0], false, match.winnerId), center, side(match.sides[1], true, match.winnerId));
   row.append(meta, matchup);
   return row;
+}
+
+function renderPage() {
+  const pageCount = Math.ceil(history.length / matchesPerPage);
+  currentPage = Math.max(0, Math.min(currentPage, pageCount - 1));
+  const start = currentPage * matchesPerPage;
+  const page = history.slice(start, start + matchesPerPage);
+  $("matches").replaceChildren(...page.map(matchRow));
+  $("pagination").hidden = pageCount < 2;
+  $("page-label").textContent = pageCount ? `Page ${currentPage + 1} sur ${pageCount}` : "";
+  $("previous").disabled = currentPage === 0;
+  $("next").disabled = currentPage + 1 >= pageCount;
+}
+
+function changePage(step) {
+  currentPage += step;
+  renderPage();
+  $("matches").focus();
 }
 
 function dataOrThrow({ data, error }) {
@@ -204,8 +263,8 @@ async function refresh() {
       rows.push(...page);
       if (page.length < size) break;
     }
-    const history = buildHistory(rows);
-    $("matches").replaceChildren(...history.map(matchRow));
+    history = buildHistory(rows);
+    renderPage();
     $("status").textContent = history.length ? "" : "Aucun match importé visible avec ce compte.";
   } catch (error) {
     if (request === requestNumber) showError(error);
@@ -216,7 +275,9 @@ async function refresh() {
 
 async function setSession(session) {
   ++requestNumber;
-  $("matches").replaceChildren();
+  history = [];
+  currentPage = 0;
+  renderPage();
   $("refresh").hidden = true;
   $("logout").hidden = !session;
   $("login").hidden = Boolean(session);
@@ -276,6 +337,8 @@ $("logout").addEventListener("click", async () => {
   }
 });
 $("refresh").addEventListener("click", refresh);
+$("previous").addEventListener("click", () => changePage(-1));
+$("next").addEventListener("click", () => changePage(1));
 start().catch(showError);
 </script>
 </body>
