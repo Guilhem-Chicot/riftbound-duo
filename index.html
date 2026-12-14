@@ -63,12 +63,6 @@ input { background:#151d28; color:var(--ink); }
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const exportFields = [
-  "id", "startedAt", "endedAt", "gameNumber", "matchFormat", "seriesId", "seriesInProgress",
-  "winnerPlayerIds[0]", "seriesWinnerPlayerIds[0]",
-  ...[0, 1].flatMap((side) =>
-    ["playerId", "name", "legend.name", "score"].map((field) => `players[${side}].${field}`)),
-];
 const dateFormat = new Intl.DateTimeFormat("fr-FR", { dateStyle:"medium", timeStyle:"short" });
 let client;
 let requestNumber = 0;
@@ -201,11 +195,10 @@ async function refresh() {
   $("status").textContent = "Chargement de l’historique…";
   try {
     const rows = [];
-    const select = exportFields.map((field) => `"${field}"`).join(",");
     const size = 200;
     for (let offset = 0; ; offset += size) {
-      const page = dataOrThrow(await client.from("game_export_extension")
-        .select(select).order("startedAt", { ascending:false, nullsFirst:false })
+      const page = dataOrThrow(await client.rpc("rift_read_game_history")
+        .order("startedAt", { ascending:false, nullsFirst:false })
         .order("id").range(offset, offset + size - 1));
       if (request !== requestNumber) return;
       rows.push(...page);
