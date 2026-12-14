@@ -26,6 +26,10 @@ form { display:grid; gap:.85rem; max-width:28rem; margin-top:1rem; }
 label { display:grid; gap:.35rem; }
 form button { background:var(--gold); color:#2b1f10; font-weight:700; }
 input { background:#151d28; color:var(--ink); }
+.history-filters { display:flex; flex-wrap:wrap; gap:.75rem; margin-bottom:1rem; }
+.history-filters label { flex:0 1 14rem; min-width:min(100%, 10rem); color:var(--muted); font-size:.875rem; }
+.history-filters select { font:inherit; color:var(--ink); background:#151d28; border:1px solid var(--line); border-radius:.5rem; padding:.45rem .7rem; }
+.history-filters select:focus-visible { outline:2px solid var(--gold); outline-offset:3px; }
 #matches { display:grid; gap:.55rem; margin:0; padding:0; list-style:none; }
 .match { background:#17212e; border:1px solid var(--line); border-radius:.75rem; padding:.55rem .8rem; }
 .match .meta { display:flex; justify-content:space-between; gap:.4rem; flex-wrap:wrap; margin-bottom:.3rem; }
@@ -65,6 +69,13 @@ input { background:#151d28; color:var(--ink); }
     <label>Mot de passe<input name="password" type="password" autocomplete="current-password" required></label>
     <button>Se connecter</button>
   </form>
+  <div id="history-filters" class="history-filters" hidden>
+    <label>Joueur<select id="player-filter"><option value="">Tous les joueurs</option></select></label>
+    <label>Format<select id="format-filter">
+      <option value="">Tous les formats</option><option value="BO1">BO1</option><option value="BO3">BO3</option>
+    </select></label>
+  </div>
+  <p id="no-filter-results" class="meta" role="status" hidden>Aucun match ne correspond à ces filtres.</p>
   <ul id="matches" tabindex="-1" aria-label="Matchs"></ul>
   <nav id="pagination" aria-label="Pages de l’historique" hidden>
     <button id="previous" type="button">Précédente</button>
@@ -84,9 +95,10 @@ let currentPage = 0;
 const matchesPerPage = 20;
 
 // Ajouter les pseudos RiftAtlas du groupe à cette liste.
-const trackedPlayers = new Set([
+const trackedPlayerNames = [
   "Slimegeeko", "Blayd", "Lonely Poro", "Dekutorep", "Altastra", "Hécarim Benzema",
-].map(playerNameKey));
+];
+const trackedPlayers = new Set(trackedPlayerNames.map(playerNameKey));
 
 function playerNameKey(name) {
   return (name || "").trim().replace(/\s+/g, " ").normalize("NFC").toLocaleLowerCase("fr");
@@ -220,11 +232,21 @@ function matchRow(match) {
   return row;
 }
 
+function filterHistory(matches, player, format) {
+  return matches.filter((match) =>
+    (!format || match.format === format) &&
+    (!player || match.sides.some((side) => playerNameKey(side.name) === player)));
+}
+
 function renderPage() {
-  const pageCount = Math.ceil(history.length / matchesPerPage);
+  const player = $("player-filter").value;
+  const format = $("format-filter").value;
+  const filtered = filterHistory(history, player, format);
+  $("no-filter-results").hidden = !history.length || filtered.length > 0;
+  const pageCount = Math.ceil(filtered.length / matchesPerPage);
   currentPage = Math.max(0, Math.min(currentPage, pageCount - 1));
   const start = currentPage * matchesPerPage;
-  const page = history.slice(start, start + matchesPerPage);
+  const page = filtered.slice(start, start + matchesPerPage);
   $("matches").replaceChildren(...page.map(matchRow));
   $("pagination").hidden = pageCount < 2;
   $("page-label").textContent = pageCount ? `Page ${currentPage + 1} sur ${pageCount}` : "";
@@ -277,6 +299,9 @@ async function setSession(session) {
   ++requestNumber;
   history = [];
   currentPage = 0;
+  $("history-filters").hidden = true;
+  $("player-filter").value = "";
+  $("format-filter").value = "";
   renderPage();
   $("refresh").hidden = true;
   $("logout").hidden = !session;
@@ -292,6 +317,7 @@ async function setSession(session) {
     return;
   }
   $("refresh").hidden = false;
+  $("history-filters").hidden = false;
   await refresh();
 }
 
@@ -336,6 +362,17 @@ $("logout").addEventListener("click", async () => {
     showError(error);
   }
 });
+for (const name of trackedPlayerNames) {
+  const option = node("option", name);
+  option.value = playerNameKey(name);
+  $("player-filter").append(option);
+}
+for (const id of ["player-filter", "format-filter"]) {
+  $(id).addEventListener("change", () => {
+    currentPage = 0;
+    renderPage();
+  });
+}
 $("refresh").addEventListener("click", refresh);
 $("previous").addEventListener("click", () => changePage(-1));
 $("next").addEventListener("click", () => changePage(1));
