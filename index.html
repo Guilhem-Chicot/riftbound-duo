@@ -116,6 +116,28 @@ input { background:#151d28; color:var(--ink); }
 .winrate-matrix td.matrix-empty { color:#8290a1; }
 .matchup-label { display:flex; flex-direction:column; align-items:center; gap:.15rem; white-space:normal; overflow-wrap:anywhere; }
 .matchup-label .portrait { width:1.35rem; border-radius:.4rem; }
+
+.notes-picker { width:min(100%,24rem); }
+.notes-picker select, .notebook textarea { font:inherit; color:var(--ink); background:#151d28; border:1px solid var(--line); border-radius:.5rem; padding:.55rem .7rem; }
+.note-tabs { display:flex; flex-wrap:wrap; gap:.45rem; width:auto; border:0; margin-top:.65rem; }
+.note-tabs button { display:inline-flex; align-items:center; gap:.4rem; }
+.note-tabs button[aria-pressed="true"] { border-color:var(--gold); color:var(--gold); }
+.note-tabs .portrait { width:1.55rem; }
+.notebook { max-width:none; border:1px solid var(--line); border-radius:.65rem; background:#17212e; padding:1rem; }
+.notebook textarea { width:100%; min-height:max(14rem,45vh); resize:vertical; }
+.notebook :focus-visible, .notes-picker select:focus-visible { outline:2px solid var(--gold); outline-offset:3px; }
+.notebook button { justify-self:start; }
+.notebook .meta:empty { display:none; }
+
+.analysis-panel { margin-top:1.35rem; padding:.85rem; border:1px solid var(--line); border-radius:.6rem; background:#17212e; }
+.analysis-panel h2, #advanced-view > h2 { margin:0 0 .45rem; font-size:1.1rem; }
+.analysis-panel p { margin:.45rem 0; }
+.analysis-panel p:empty { display:none; }
+.analysis-panel .history-filters { margin-top:.7rem; }
+.analysis-table { border-collapse:separate; border-spacing:2px; width:max-content; max-width:100%; }
+.analysis-table th, .analysis-table td { min-width:4rem; padding:.3rem .55rem; background:#253344; text-align:center; }
+.analysis-table th:first-child { text-align:left; }
+.analysis-table td small { display:block; font-size:.75rem; }
 </style>
 </head>
 <body>
@@ -125,6 +147,8 @@ input { background:#151d28; color:var(--ink); }
     <button id="history-tab" type="button" aria-pressed="true">Historique</button>
     <button id="decks-tab" type="button" aria-pressed="false">Decklists</button>
     <button id="matchups-tab" type="button" aria-pressed="false">Matchups</button>
+    <button id="advanced-tab" type="button" aria-pressed="false">Stats avancées</button>
+    <button id="notes-tab" type="button" aria-pressed="false">Notes</button>
   </nav>
   <div class="heading"><h1 id="page-title">Historique</h1><button id="refresh" hidden>Actualiser</button></div>
   <p id="status" role="status">Connexion à Supabase…</p>
@@ -162,6 +186,50 @@ input { background:#151d28; color:var(--ink); }
     <div id="matchup-matrix" class="matchup-matrix" tabindex="0" role="region" aria-label="Matrice de winrate"></div>
     <p class="meta">Victoires / matchs avec vainqueur connu. Un BO3 compte comme une série. Si deux joueurs du groupe s’affrontent, chacun contribue à la matrice de son côté.</p>
   </section>
+  <section id="advanced-view" hidden aria-label="Stats avancées">
+    <div class="history-filters">
+      <label>Joueur<select id="advanced-player"></select></label>
+      <label>Légende<select id="advanced-legend"></select></label>
+      <label>Format<select id="advanced-format">
+        <option value="BO3" selected>BO3</option><option value="BO1">BO1</option><option value="">Tous les formats</option>
+      </select></label>
+      <label>Période<select id="advanced-period">
+        <option value="0">Tout le temps</option><option value="3">3 derniers jours</option>
+        <option value="7">Dernière semaine</option><option value="14">2 dernières semaines</option>
+      </select></label>
+    </div>
+    <h2>Winrate par matchup</h2>
+    <p id="advanced-match-count" class="meta" role="status"></p>
+    <div id="advanced-matrix" class="matchup-matrix" tabindex="0" role="region" aria-label="Winrate de la légende"></div>
+    <section class="analysis-panel">
+      <h2>Analyse des cartes</h2>
+      <p class="meta">Les comparaisons utilisent le résultat de chaque manche et les listes publiques disponibles.</p>
+      <button id="analyze-decks" type="button">Analyser les listes</button>
+      <p id="analysis-status" class="meta" role="status"></p>
+      <div id="card-analysis" hidden>
+        <div class="history-filters">
+          <label>Carte<select id="analysis-card"></select></label>
+          <label>Zone<select id="analysis-zone">
+            <option value="maindeck">Deck principal</option><option value="sideboard">Réserve</option>
+            <option value="both">Deck principal + réserve</option>
+          </select></label>
+        </div>
+        <p class="meta">Chaque colonne correspond au nombre exact d’exemplaires. Le winrate est affiché avec les victoires et le total.</p>
+        <div id="dosage-table" class="matchup-matrix" tabindex="0" role="region" aria-label="Winrate selon le nombre d’exemplaires"></div>
+      </div>
+    </section>
+    <section class="analysis-panel">
+      <h2>Sideboarding</h2>
+      <p class="meta">Comparaison des listes entre deux manches consécutives du même BO3. « In » et « Out » mesurent la variation nette d’exemplaires dans le deck principal. Le résultat est celui de la seconde manche.</p>
+      <div id="side-analysis" hidden>
+        <div class="history-filters"><label>Carte<select id="side-card"></select></label></div>
+        <div id="side-table" class="matchup-matrix" tabindex="0" role="region" aria-label="Winrate après sideboarding"></div>
+      </div>
+      <p id="side-status" class="meta" role="status">Lance l’analyse des listes pour voir les changements.</p>
+      <p class="meta">Ces écarts décrivent une association. Le matchup, les autres cartes changées et le niveau des adversaires peuvent aussi expliquer le résultat.</p>
+    </section>
+  </section>
+  <section id="notes-content" hidden aria-label="Notes par légende"></section>
 </main>
 <dialog id="match-detail" aria-labelledby="detail-title">
   <div class="detail-heading"><h2 id="detail-title"></h2><form method="dialog"><button>Fermer</button></form></div>
@@ -342,6 +410,7 @@ function parseDecklist(text) {
     if (!line) continue;
     if (line.endsWith(":")) {
       section = line.slice(0, -1).trim().toLowerCase().replace(/\s+/g, "");
+      if (!sections.has(section)) sections.set(section, []);
       continue;
     }
     const card = /^(\d+)\s+(.+?)\s+\[([^\]]+)\]$/.exec(line);
@@ -491,7 +560,7 @@ function countedCards(cards) {
 }
 
 function deckSignature(list) {
-  const normalized = [...parseDecklist(list)].map(([section, cards]) => [
+  const normalized = [...parseDecklist(list)].filter(([, cards]) => cards.length).map(([section, cards]) => [
     section,
     [...countedCards(cards)].map(([key, card]) => [key, card.quantity]).sort(),
     cards.filter((card) => card.quantity === null).map((card) => card.name).sort(),
@@ -652,22 +721,20 @@ function renderPage() {
   $("next").disabled = currentPage + 1 >= pageCount;
 }
 
-function matchupStats(matches, { player = "", format = "", days = 0 } = {}, now = Date.now()) {
-  const cutoff = days ? now - days * 86_400_000 : null;
+function matchupStats(matches, { player = "", legend = "", format = "", days = 0 } = {}, now = Date.now()) {
   const rows = new Map();
   const columns = new Map();
   let matchCount = 0;
   for (const match of matches) {
-    if (format && match.format !== format) continue;
-    const time = Number(match.time);
-    if (cutoff !== null && (!match.time || !Number.isFinite(time) || time < cutoff || time > now)) continue;
+    if (!matchesScope(match, { format, days }, now)) continue;
     if (!match.winnerId || !match.sides.some((side) => side.id === match.winnerId)) continue;
     let included = false;
     for (const [index, side] of match.sides.entries()) {
       const opponent = match.sides[1 - index];
       const name = playerNameKey(side.name);
       if (!side.id || !side.legend?.trim() || !opponent.legend?.trim() ||
-          !trackedPlayers.has(name) || (player && player !== name)) continue;
+          !trackedPlayers.has(name) || (player && player !== name) ||
+          (legend && noteKey(side.legend) !== legend)) continue;
       const own = playerNameKey(side.legend);
       const other = playerNameKey(opponent.legend);
       if (!rows.has(own)) rows.set(own, { label:side.legend, cells:new Map() });
@@ -706,14 +773,16 @@ function compactLegend(label) {
 }
 
 function renderMatchups() {
-  const root = $("matchup-matrix");
-  const { rows, columns, matchCount } = matchupStats(history, {
+  const stats = matchupStats(history, {
     player:$("matchups-player").value,
     format:$("matchups-format").value,
     days:Number($("matchups-period").value),
   });
-  const count = matchCount === 1 ? "1 match retenu" : `${matchCount} matchs retenus`;
-  $("matchups-count").textContent = count;
+  renderMatchupTable($("matchup-matrix"), $("matchups-count"), stats);
+}
+
+function renderMatchupTable(root, countElement, { rows, columns, matchCount }) {
+  countElement.textContent = matchCount === 1 ? "1 match retenu" : `${matchCount} matchs retenus`;
   if (!matchCount) {
     root.replaceChildren(node("p", "Aucun match avec un vainqueur connu pour ces filtres.", "meta"));
     return;
@@ -765,13 +834,375 @@ function renderMatchups() {
   root.replaceChildren(table);
 }
 
+const noteLegendNames = ["Ahri", "Darius", "Jinx", "Kai’Sa", "Lee Sin", "Leona", "Miss Fortune", "Sett", "Teemo", "Viktor", "Volibear", "Yasuo", "Annie", "Garen", "Lux", "Master Yi · Wuju Bladesman", "Azir", "Draven", "Ezreal", "Fiora", "Irelia", "Jax", "Lucian", "Ornn", "Rek’Sai", "Renata Glasc", "Rumble", "Sivir", "Diana", "Ivern", "Jhin", "Kha’Zix", "LeBlanc", "Lillia", "Master Yi · Wuju Master", "Poppy", "Pyke", "Rengar", "Vex", "Vi", "Akali", "Ambessa", "Jayce", "Kennen", "Mel", "Nasus", "Renekton", "Shen", "Zed", "Ekko", "Evelynn", "Jarvan IV", "K’Sante", "Mordekaiser", "Orianna", "Riven", "Seraphine", "Ziggs"];
+
+let notebooks = [];
+let selectedNote = "";
+let notebookSession = 0;
+const noteDrafts = new Map();
+
+function noteKey(name) {
+  const clean = playerNameKey(name).replace(/[‘’]/g, "'");
+  const [champion, title] = clean.split(/,\s*|\s*·\s*/, 2);
+  return champion === "master yi" && title ? champion + " · " + title : champion;
+}
+
+async function loadNotebooks() {
+  const session = notebookSession;
+  try {
+    const rows = dataOrThrow(await client.from("rift_notebooks").select("id,legend,body,revision"));
+    if (session !== notebookSession) return;
+    notebooks = rows;
+    if (currentView === "notes") renderNotebooks();
+  } catch (error) {
+    if (session === notebookSession && currentView === "notes") $("notes-content").replaceChildren(node("p", error.message, "meta"));
+  }
+}
+
+async function writeNotebook(note) {
+  const conflict = "Ces notes ont changé depuis le début de ta saisie. Copie ton brouillon puis recharge la page pour retrouver le texte enregistré.";
+  if (note.revision === 1) {
+    const response = await client.from("rift_notebooks").insert(note);
+    if (response.error?.code === "23505") throw new Error(conflict);
+    dataOrThrow(response);
+    return;
+  }
+  const updated = dataOrThrow(await client.from("rift_notebooks")
+    .update({ body:note.body, revision:note.revision }).eq("id", note.id)
+    .eq("revision", note.revision - 1).select("id"));
+  if (!updated.length) throw new Error(conflict);
+}
+
+function renderNotebooks() {
+  const names = new Map(noteLegendNames.map((name) => [noteKey(name), name]));
+  for (const match of history) for (const { legend } of match.sides) {
+    if (legend && !names.has(noteKey(legend))) names.set(noteKey(legend), legend);
+  }
+  for (const { legend } of notebooks) {
+    if (!names.has(noteKey(legend))) names.set(noteKey(legend), legend);
+  }
+  const choices = [...names].sort((a,b) => a[1].localeCompare(b[1], "fr"));
+  if (!names.has(selectedNote)) selectedNote = choices[0][0];
+  const id = selectedNote;
+  const legend = names.get(id);
+  const existing = notebooks.find((note) => noteKey(note.legend) === id);
+  const pickerLabel = node("label", "Légende", "notes-picker");
+  const picker = node("select");
+  picker.id = "note-legend";
+  for (const [key, name] of choices) {
+    const option = node("option", name);
+    option.value = key;
+    picker.append(option);
+  }
+  picker.value = id;
+  picker.addEventListener("change", () => {
+    selectedNote = picker.value;
+    renderNotebooks();
+    $("note-legend").focus();
+  });
+  pickerLabel.append(picker);
+
+  const tabs = node("nav", "", "note-tabs");
+  tabs.setAttribute("aria-label", "Notes par légende");
+  const active = new Set([id, ...notebooks.map((note) => noteKey(note.legend)), ...noteDrafts.keys()]);
+  for (const [key, name] of choices) {
+    if (!active.has(key)) continue;
+    const button = node("button");
+    button.type = "button";
+    button.append(portrait(name.split(" · ")[0]), node("span", name));
+    button.setAttribute("aria-pressed", String(key === id));
+    button.addEventListener("click", () => { selectedNote = key; renderNotebooks(); $("note-legend").focus(); });
+    tabs.append(button);
+  }
+
+  const form = node("form", "", "notebook");
+  const label = node("label", "Notes");
+  const textarea = node("textarea");
+  textarea.rows = 10;
+  textarea.value = noteDrafts.get(id)?.body ?? existing?.body ?? "";
+  const button = node("button", "Enregistrer les notes");
+  button.disabled = !noteDrafts.has(id);
+  const feedback = node("p", "", "meta");
+  feedback.setAttribute("role", "status");
+  textarea.addEventListener("input", () => {
+    noteDrafts.set(id, { body:textarea.value, revision:noteDrafts.get(id)?.revision ?? existing?.revision ?? 0 });
+    button.disabled = false;
+  });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const draft = noteDrafts.get(id);
+    if (!draft || button.disabled) return;
+    const session = notebookSession;
+    button.disabled = true;
+    textarea.readOnly = true;
+    try {
+      const note = { id:existing?.id || id, legend:existing?.legend || legend, body:draft.body, revision:draft.revision + 1 };
+      await writeNotebook(note);
+      if (session !== notebookSession) return;
+      notebooks = [...notebooks.filter((entry) => entry.id !== note.id), note];
+      if (noteDrafts.get(id) === draft) noteDrafts.delete(id);
+      if (currentView === "notes") {
+        renderNotebooks();
+        $("note-feedback").textContent = "Notes enregistrées.";
+      }
+    } catch (error) {
+      feedback.textContent = error.message;
+      button.disabled = false;
+    } finally {
+      textarea.readOnly = false;
+    }
+  });
+  feedback.id = "note-feedback";
+  label.append(textarea);
+  form.append(label, feedback, button);
+  $("notes-content").replaceChildren(pickerLabel, tabs, form);
+}
+
+let advancedRequest = 0;
+let analysisData = null;
+
+function matchesScope(match, { format, days }, now) {
+  const time = Number(match.time);
+  return (!format || match.format === format) &&
+    (!days || (match.time && Number.isFinite(time) && time >= now - days * 86_400_000 && time <= now));
+}
+
+function advancedScope() {
+  return {
+    player:$("advanced-player").value, legend:$("advanced-legend").value,
+    format:$("advanced-format").value, days:Number($("advanced-period").value),
+  };
+}
+
+function advancedMatches(scope) {
+  const now = Date.now();
+  return history.filter((match) => matchesScope(match, scope, now) && match.sides.some((side) =>
+    playerNameKey(side.name) === scope.player && noteKey(side.legend) === scope.legend));
+}
+
+function setOptions(select, choices) {
+  const previous = select.value;
+  select.replaceChildren(...choices.map(([value, name]) => {
+    const option = node("option", name);
+    option.value = value;
+    return option;
+  }));
+  if (choices.some(([key]) => key === previous)) select.value = previous;
+}
+
+function renderAdvanced() {
+  const scope = advancedScope();
+  const legends = new Map();
+  for (const match of history) for (const side of match.sides) {
+    if (side.legend && playerNameKey(side.name) === scope.player) legends.set(noteKey(side.legend), side.legend);
+  }
+  setOptions($("advanced-legend"), [...legends].sort((a,b) => a[1].localeCompare(b[1], "fr")));
+  const selected = advancedScope();
+  const matches = advancedMatches(selected);
+  const stats = matchupStats(matches, { player:selected.player, legend:selected.legend });
+  renderMatchupTable($("advanced-matrix"), $("advanced-match-count"), stats);
+  $("analyze-decks").disabled = !matches.length;
+}
+
+function invalidateAnalysis() {
+  ++advancedRequest;
+  analysisData = null;
+  $("card-analysis").hidden = true;
+  $("side-analysis").hidden = true;
+  $("analysis-status").textContent = "";
+  $("side-status").textContent = "Lance l’analyse des listes pour voir les changements.";
+}
+
+function listSnapshot(list) {
+  if (!list?.trim()) return null;
+  const parsed = parseDecklist(list);
+  const main = parsed.get("maindeck");
+  if (!main?.length || main.some((card) => card.quantity === null)) return null;
+  const reserve = parsed.get("sideboard");
+  return {
+    main:countedCards(main),
+    reserve:reserve && reserve.every((card) => card.quantity !== null) ? countedCards(reserve) : null,
+  };
+}
+
+function assessGames(matches, scope, decklists) {
+  const games = [];
+  const transitions = [];
+  for (const match of matches) {
+    const appearances = match.games.map((game) => {
+      const sides = players(game);
+      const index = sides.findIndex((side) =>
+        playerNameKey(side.name) === scope.player && noteKey(side.legend) === scope.legend);
+      if (index < 0 || !sides[index].id) return null;
+      const player = sides[index];
+      const opponent = sides[1 - index];
+      const winner = game["winnerPlayerIds[0]"];
+      const lists = decklists.get(game.id);
+      return {
+        number:Number(game.gameNumber), player:player.id, opponent:opponent.id,
+        opponentLegend:opponent.legend || "Légende inconnue",
+        opponentKey:noteKey(opponent.legend),
+        won:winner && sides.some((side) => side.id === winner) ? winner === player.id : null,
+        deck:listSnapshot(index === 0 ? lists?.player_a_list : lists?.player_b_list),
+      };
+    });
+    appearances.forEach((current, index) => {
+      if (!current?.deck || current.won === null) return;
+      games.push(current);
+      const previous = appearances[index - 1];
+      if (match.format === "BO3" && current.number >= 2 && previous?.deck
+          && previous.number === current.number - 1 && previous.player === current.player
+          && previous.opponent && previous.opponent === current.opponent
+          && previous.opponentKey && previous.opponentKey === current.opponentKey) {
+        transitions.push({ ...current, before:previous.deck });
+      }
+    });
+  }
+  return { games, transitions };
+}
+
+function cardsFor(samples, side = false) {
+  const names = new Map();
+  for (const sample of samples) {
+    const lists = side ? [sample.before.main, sample.deck.main] : [sample.deck.main, sample.deck.reserve];
+    for (const list of lists) {
+      if (!list) continue;
+      for (const [key, card] of list) names.set(key, card.code ? `${card.name} · ${card.code}` : card.name);
+    }
+  }
+  return [...names].sort((a,b) => a[1].localeCompare(b[1], "fr"));
+}
+
+function dosageObservations(samples, key, zone) {
+  const observations = [];
+  for (const sample of samples) {
+    if (zone !== "maindeck" && !sample.deck.reserve) continue;
+    const main = sample.deck.main.get(key)?.quantity ?? 0;
+    const reserve = sample.deck.reserve?.get(key)?.quantity ?? 0;
+    const quantity = zone === "maindeck" ? main : zone === "sideboard" ? reserve : main + reserve;
+    observations.push({ ...sample, quantity });
+  }
+  return observations;
+}
+
+function sideObservations(samples, key) {
+  return samples.map((sample) => ({
+    ...sample, quantity:(sample.deck.main.get(key)?.quantity ?? 0) - (sample.before.main.get(key)?.quantity ?? 0),
+  }));
+}
+
+function comparisonStats(observations, includePresence) {
+  const global = { label:"Global", cells:new Map() };
+  const groups = new Map();
+  const quantities = new Set([0]);
+  for (const entry of observations) {
+    const key = entry.opponentKey || noteKey(entry.opponentLegend);
+    if (!groups.has(key)) groups.set(key, { label:entry.opponentLegend, cells:new Map() });
+    quantities.add(entry.quantity);
+    for (const row of [global, groups.get(key)]) {
+      const values = includePresence && entry.quantity > 0 ? [entry.quantity, "with"] : [entry.quantity];
+      for (const value of values) {
+        if (!row.cells.has(value)) row.cells.set(value, { wins:0, total:0 });
+        const cell = row.cells.get(value);
+        cell.total++;
+        if (entry.won) cell.wins++;
+      }
+    }
+  }
+  const columns = [...quantities].sort((a,b) => a-b);
+  if (includePresence) columns.splice(1, 0, "with");
+  return { rows:[global, ...[...groups.values()].sort((a,b) => a.label.localeCompare(b.label, "fr"))], columns };
+}
+
+function renderComparison(root, observations, side) {
+  if (!observations.length) {
+    root.replaceChildren(node("p", "Aucune donnée exploitable pour cette sélection.", "meta"));
+    return;
+  }
+  const { rows, columns } = comparisonStats(observations, !side);
+  const table = node("table", "", "analysis-table");
+  const head = table.createTHead().insertRow();
+  const th = (label, scope) => {
+    const cell = node("th", label);
+    cell.scope = scope;
+    return cell;
+  };
+  head.append(th("Matchup", "col"));
+  for (const value of columns) {
+    const label = side ? (value === 0 ? "Stable · 0" : value > 0 ? `In · +${value}` : `Out · ${value}`)
+      : value === "with" ? "Avec la carte" : value === 0 ? "Sans · 0" : `${value} ex.`;
+    head.append(th(label, "col"));
+  }
+  const body = table.createTBody();
+  for (const { label, cells } of rows) {
+    const row = body.insertRow();
+    row.append(th(label, "row"));
+    for (const key of columns) {
+      const td = row.insertCell();
+      const entry = cells.get(key);
+      if (!entry) {
+        td.textContent = "—";
+        continue;
+      }
+      const rate = Math.round(entry.wins / entry.total * 100);
+      td.append(node("strong", `${rate} %`), node("small", `${entry.wins}/${entry.total}`, "meta"));
+    }
+  }
+  root.replaceChildren(table);
+}
+
+function paintCardAnalysis() {
+  if (!analysisData) return;
+  renderComparison($("dosage-table"), dosageObservations(analysisData.games,
+    $("analysis-card").value, $("analysis-zone").value), false);
+  renderComparison($("side-table"), sideObservations(analysisData.transitions, $("side-card").value), true);
+}
+
+async function analyzeDecks() {
+  const request = ++advancedRequest;
+  const scope = advancedScope();
+  const matches = advancedMatches(scope);
+  const ids = [...new Set(matches.flatMap((match) => match.games.map((game) => game.id)))];
+  const lists = new Map();
+  const button = $("analyze-decks");
+  button.disabled = true;
+  $("card-analysis").hidden = true;
+  $("side-analysis").hidden = true;
+  $("side-status").textContent = "";
+  try {
+    for (let offset = 0; offset < ids.length; offset += 20) {
+      $("analysis-status").textContent = `Lecture des listes… ${offset}/${ids.length}`;
+      const batch = ids.slice(offset, offset + 20);
+      const result = dataOrThrow(await client.rpc("rift_read_recent_decklists", { game_ids:batch }));
+      if (request !== advancedRequest) return;
+      for (const entry of result) lists.set(entry.id, entry);
+    }
+    analysisData = assessGames(matches, scope, lists);
+    const cards = cardsFor(analysisData.games);
+    const sideCards = cardsFor(analysisData.transitions, true);
+    setOptions($("analysis-card"), cards);
+    setOptions($("side-card"), sideCards);
+    $("card-analysis").hidden = !cards.length;
+    $("side-analysis").hidden = !sideCards.length;
+    $("analysis-status").textContent = `${analysisData.games.length} manche(s) avec résultat et liste exploitable sur ${ids.length} manche(s) chargée(s).`;
+    $("side-status").textContent = analysisData.transitions.length
+      ? `${analysisData.transitions.length} transition(s) exploitable(s). Stable = aucun changement net pour la carte sélectionnée.`
+      : "Aucune paire de manches BO3 consécutives avec deux listes exploitables et un résultat pour la seconde.";
+    paintCardAnalysis();
+  } catch (error) {
+    if (request === advancedRequest) $("analysis-status").textContent = error.message || "Impossible de charger les listes.";
+  } finally {
+    if (request === advancedRequest) button.disabled = false;
+  }
+}
+
 function setView(view) {
   currentView = view;
   const showHistory = view === "history";
   const showDecks = view === "decks";
   const showMatchups = view === "matchups";
   $("matchups-view").closest("main").classList.toggle("matchups-wide", showMatchups);
-  $("page-title").textContent = { history:"Historique", decks:"Decklists", matchups:"Matchups" }[view];
+  $("page-title").textContent = { history:"Historique", decks:"Decklists", matchups:"Matchups", advanced:"Stats avancées", notes:"Notes" }[view];
   $("history-tab").setAttribute("aria-pressed", String(showHistory));
   $("decks-tab").setAttribute("aria-pressed", String(showDecks));
   $("matchups-tab").setAttribute("aria-pressed", String(showMatchups));
@@ -779,8 +1210,13 @@ function setView(view) {
   $("matches").hidden = !showHistory;
   $("deck-profiles").hidden = !showDecks;
   $("matchups-view").hidden = !showMatchups;
+  $("advanced-tab").setAttribute("aria-pressed", String(view === "advanced"));
+  $("notes-tab").setAttribute("aria-pressed", String(view === "notes"));
+  $("advanced-view").hidden = view !== "advanced";
+  $("notes-content").hidden = view !== "notes";
   if (showDecks) renderDeckProfiles();
   if (showMatchups) renderMatchups();
+  if (view === "advanced") renderAdvanced();
   renderPage();
 }
 
@@ -817,6 +1253,7 @@ async function refresh() {
     }
     gameDecklists.clear();
     history = buildHistory(rows);
+    invalidateAnalysis();
     setView(currentView);
     $("status").textContent = history.length ? "" : "Aucun match importé visible avec ce compte.";
   } catch (error) {
@@ -828,6 +1265,17 @@ async function refresh() {
 
 async function setSession(session) {
   ++requestNumber;
+  ++notebookSession;
+  invalidateAnalysis();
+  $("advanced-player").selectedIndex = 0;
+  $("advanced-format").value = "BO3";
+  $("advanced-period").value = "0";
+  $("advanced-legend").replaceChildren();
+  $("advanced-matrix").replaceChildren();
+  notebooks = [];
+  selectedNote = "";
+  noteDrafts.clear();
+  $("notes-content").replaceChildren();
   gameDecklists.clear();
   history = [];
   currentPage = 0;
@@ -928,7 +1376,27 @@ $("deck-profile-detail").addEventListener("close", () => {
   activeProfile = null;
   $("profile-content").replaceChildren();
 });
-$("refresh").addEventListener("click", refresh);
+$("advanced-tab").addEventListener("click", () => setView("advanced"));
+setOptions($("advanced-player"), trackedPlayerNames.map((name) => [playerNameKey(name), name]));
+for (const id of ["advanced-player", "advanced-legend", "advanced-format", "advanced-period"]) {
+  $(id).addEventListener("change", () => {
+    invalidateAnalysis();
+    renderAdvanced();
+  });
+}
+$("analyze-decks").addEventListener("click", analyzeDecks);
+for (const id of ["analysis-card", "analysis-zone", "side-card"]) {
+  $(id).addEventListener("change", paintCardAnalysis);
+}
+$("notes-tab").addEventListener("click", () => {
+  setView("notes");
+  if (!$("notes-content").childElementCount) $("notes-content").append(node("p", "Chargement des notes…", "meta"));
+  void loadNotebooks();
+});
+$("refresh").addEventListener("click", () => {
+  if (currentView === "notes") void loadNotebooks();
+  else void refresh();
+});
 $("previous").addEventListener("click", () => changePage(-1));
 $("next").addEventListener("click", () => changePage(1));
 start().catch(showError);
