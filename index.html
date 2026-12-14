@@ -87,6 +87,19 @@ input { background:#151d28; color:var(--ink); }
 #deck-profile-detail::backdrop { background:#080d16cc; }
 #profile-views { display:flex; flex-wrap:wrap; gap:.4rem; margin-top:.75rem; }
 .frequency-cards li { display:flex; flex-wrap:wrap; justify-content:space-between; }
+
+#site-tabs { flex-wrap:wrap; }
+.matchup-matrix { overflow:auto; max-width:100%; }
+.winrate-matrix { border-collapse:separate; border-spacing:3px; white-space:nowrap; }
+.winrate-matrix caption { text-align:left; color:var(--muted); font-size:.875rem; padding:.3rem; }
+.winrate-matrix th, .winrate-matrix td { padding:.45rem .6rem; border-radius:.35rem; background:#1b2735; text-align:center; }
+.winrate-matrix th { background:#253344; }
+.winrate-matrix th:first-child { position:sticky; left:0; text-align:left; }
+.winrate-matrix td small { display:block; color:var(--muted); }
+.winrate-matrix td.matrix-win { color:#b5edc7; background:#203a32; }
+.winrate-matrix td.matrix-loss { color:#ffb5be; background:#402832; }
+.matchup-label { display:inline-flex; align-items:center; gap:.4rem; }
+.matchup-label .portrait { width:1.55rem; }
 </style>
 </head>
 <body>
@@ -95,6 +108,7 @@ input { background:#151d28; color:var(--ink); }
   <nav id="site-tabs" aria-label="Navigation" hidden>
     <button id="history-tab" type="button" aria-pressed="true">Historique</button>
     <button id="decks-tab" type="button" aria-pressed="false">Decklists</button>
+    <button id="matchups-tab" type="button" aria-pressed="false">Matchups</button>
   </nav>
   <div class="heading"><h1 id="page-title">Historique</h1><button id="refresh" hidden>Actualiser</button></div>
   <p id="status" role="status">Connexion à Supabase…</p>
@@ -117,6 +131,21 @@ input { background:#151d28; color:var(--ink); }
     <button id="next" type="button">Suivante</button>
   </nav>
   <div id="deck-profiles" hidden></div>
+  <section id="matchups-view" hidden aria-label="Matchups">
+    <div class="history-filters">
+      <label>Joueur<select id="matchups-player"><option value="">Tous les joueurs du groupe</option></select></label>
+      <label>Format<select id="matchups-format">
+        <option value="">Tous les formats</option><option value="BO1">BO1</option><option value="BO3" selected>BO3</option>
+      </select></label>
+      <label>Période<select id="matchups-period">
+        <option value="0">Tout le temps</option><option value="3">3 derniers jours</option>
+        <option value="7">Dernière semaine</option><option value="14">2 dernières semaines</option>
+      </select></label>
+    </div>
+    <p id="matchups-count" class="meta" role="status"></p>
+    <div id="matchup-matrix" class="matchup-matrix" tabindex="0" role="region" aria-label="Matrice de winrate"></div>
+    <p class="meta">Victoires / matchs avec vainqueur connu. Un BO3 compte comme une série. Si deux joueurs du groupe s’affrontent, chacun contribue à la matrice de son côté.</p>
+  </section>
 </main>
 <dialog id="match-detail" aria-labelledby="detail-title">
   <div class="detail-heading"><h2 id="detail-title"></h2><form method="dialog"><button>Fermer</button></form></div>
@@ -607,16 +636,101 @@ function renderPage() {
   $("next").disabled = currentPage + 1 >= pageCount;
 }
 
+function matchupStats(matches, { player = "", format = "", days = 0 } = {}, now = Date.now()) {
+  const cutoff = days ? now - days * 86_400_000 : null;
+  const rows = new Map();
+  const columns = new Map();
+  let matchCount = 0;
+  for (const match of matches) {
+    if (format && match.format !== format) continue;
+    const time = Number(match.time);
+    if (cutoff !== null && (!match.time || !Number.isFinite(time) || time < cutoff || time > now)) continue;
+    if (!match.winnerId || !match.sides.some((side) => side.id === match.winnerId)) continue;
+    let included = false;
+    for (const [index, side] of match.sides.entries()) {
+      const opponent = match.sides[1 - index];
+      const name = playerNameKey(side.name);
+      if (!side.id || !side.legend?.trim() || !opponent.legend?.trim() ||
+          !trackedPlayers.has(name) || (player && player !== name)) continue;
+      const own = playerNameKey(side.legend);
+      const other = playerNameKey(opponent.legend);
+      if (!rows.has(own)) rows.set(own, { label:side.legend, cells:new Map() });
+      columns.set(other, opponent.legend);
+      const cells = rows.get(own).cells;
+      if (!cells.has(other)) cells.set(other, { wins:0, total:0 });
+      const cell = cells.get(other);
+      cell.total++;
+      if (side.id === match.winnerId) cell.wins++;
+      included = true;
+    }
+    if (included) matchCount++;
+  }
+  return { rows, columns, matchCount };
+}
+
+function renderMatchups() {
+  const root = $("matchup-matrix");
+  const { rows, columns, matchCount } = matchupStats(history, {
+    player:$("matchups-player").value,
+    format:$("matchups-format").value,
+    days:Number($("matchups-period").value),
+  });
+  const count = matchCount === 1 ? "1 match retenu" : `${matchCount} matchs retenus`;
+  $("matchups-count").textContent = count;
+  if (!matchCount) {
+    root.replaceChildren(node("p", "Aucun match avec un vainqueur connu pour ces filtres.", "meta"));
+    return;
+  }
+  const header = (label, scope, withPortrait = true) => {
+    const cell = node("th");
+    cell.scope = scope;
+    const name = node("span", "", "matchup-label");
+    if (withPortrait) name.append(portrait(label));
+    name.append(node("span", label));
+    cell.append(name);
+    return cell;
+  };
+  const names = [...columns].sort((a,b) => a[1].localeCompare(b[1], "fr"));
+  const table = node("table", "", "winrate-matrix");
+  table.append(node("caption", "Taux de victoire de la légende en ligne contre la légende en colonne"));
+  table.createTHead().insertRow().append(header("Légende jouée", "col", false),
+    ...names.map(([, label]) => header(label, "col")));
+  const body = table.createTBody();
+  const percent = new Intl.NumberFormat("fr-FR", { style:"percent", maximumFractionDigits:1 });
+  for (const { label, cells } of [...rows.values()].sort((a,b) => a.label.localeCompare(b.label, "fr"))) {
+    const row = body.insertRow();
+    row.append(header(label, "row"));
+    for (const [key] of names) {
+      const cell = row.insertCell();
+      const entry = cells.get(key);
+      if (!entry) {
+        cell.textContent = "—";
+        cell.setAttribute("aria-label", "Aucun résultat");
+        continue;
+      }
+      const rate = entry.wins / entry.total;
+      if (rate !== .5) cell.classList.add(rate > .5 ? "matrix-win" : "matrix-loss");
+      cell.append(node("strong", percent.format(rate)), node("small", `${entry.wins}/${entry.total}`));
+    }
+  }
+  root.replaceChildren(table);
+}
+
 function setView(view) {
   currentView = view;
   const showHistory = view === "history";
-  $("page-title").textContent = showHistory ? "Historique" : "Decklists";
+  const showDecks = view === "decks";
+  const showMatchups = view === "matchups";
+  $("page-title").textContent = { history:"Historique", decks:"Decklists", matchups:"Matchups" }[view];
   $("history-tab").setAttribute("aria-pressed", String(showHistory));
-  $("decks-tab").setAttribute("aria-pressed", String(!showHistory));
+  $("decks-tab").setAttribute("aria-pressed", String(showDecks));
+  $("matchups-tab").setAttribute("aria-pressed", String(showMatchups));
   $("history-filters").hidden = !showHistory;
   $("matches").hidden = !showHistory;
-  $("deck-profiles").hidden = showHistory;
-  if (!showHistory) renderDeckProfiles();
+  $("deck-profiles").hidden = !showDecks;
+  $("matchups-view").hidden = !showMatchups;
+  if (showDecks) renderDeckProfiles();
+  if (showMatchups) renderMatchups();
   renderPage();
 }
 
@@ -673,6 +787,10 @@ async function setSession(session) {
   $("history-filters").hidden = true;
   $("player-filter").value = "";
   $("format-filter").value = "";
+  $("matchups-player").value = "";
+  $("matchups-format").selectedIndex = [...$("matchups-format").options].findIndex((option) => option.defaultSelected);
+  $("matchups-period").value = "0";
+  $("matchup-matrix").replaceChildren();
   renderPage();
   $("refresh").hidden = true;
   $("logout").hidden = !session;
@@ -742,6 +860,7 @@ for (const name of trackedPlayerNames) {
   const option = node("option", name);
   option.value = playerNameKey(name);
   $("player-filter").append(option);
+  $("matchups-player").append(option.cloneNode(true));
 }
 for (const id of ["player-filter", "format-filter"]) {
   $(id).addEventListener("change", () => {
@@ -751,6 +870,10 @@ for (const id of ["player-filter", "format-filter"]) {
 }
 $("history-tab").addEventListener("click", () => setView("history"));
 $("decks-tab").addEventListener("click", () => setView("decks"));
+$("matchups-tab").addEventListener("click", () => setView("matchups"));
+for (const id of ["matchups-player", "matchups-format", "matchups-period"]) {
+  $(id).addEventListener("change", renderMatchups);
+}
 $("deck-profile-detail").addEventListener("close", () => {
   activeProfile = null;
   $("profile-content").replaceChildren();
